@@ -1,0 +1,38 @@
+name: MetroLab
+options:
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  MetroLab:
+    type: application
+    platform: iOS
+    sources: [App]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.example.MetroLab
+        SWIFT_VERSION: "5.0"
+    info:
+      path: Config/Info.plist
+      properties:
+        UILaunchScreen: {}
+        UIBackgroundModes: [location]
+        NSLocationWhenInUseUsageDescription: 记录行程端点以验证地铁路线。
+        NSLocationAlwaysAndWhenInUseUsageDescription: 锁屏后继续记录地铁行程端点。
+        NSMotionUsageDescription: 记录移动状态以辅助识别行程。
+  MetroLabTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: MetroLab
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: org.example.MetroLabTests
+schemes:
+  MetroLab:
+    build:
+      targets:
+        MetroLab: all
+    test:
+      targets: [MetroLabTests]

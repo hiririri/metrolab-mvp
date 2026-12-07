@@ -1,0 +1,30 @@
+name: Build and test MetroLab
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          command -v xcodegen || brew install xcodegen
+          command -v pod || brew install cocoapods
+      - name: Generate workspace
+        run: |
+          xcodegen generate
+          pod install --repo-update
+      - name: Build and test on iPhone simulator
+        run: |
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for r,ds in json.load(sys.stdin)["devices"].items() if ".iOS-" in r for d in ds if d["name"].startswith("iPhone")))')
+          xcodebuild test -workspace MetroLab.xcworkspace -scheme MetroLab -destination "id=$DEVICE" -parallel-testing-enabled NO -resultBundlePath MetroLabTests.xcresult
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulator-test-results
+          path: MetroLabTests.xcresult
