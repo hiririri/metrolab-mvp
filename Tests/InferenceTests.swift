@@ -3,7 +3,7 @@ import XCTest
 
 final class InferenceTests: XCTestCase {
     func testDemoAndLowAccuracy() throws {
-        let url = try XCTUnwrap(Bundle.main.url(forResource: "demo", withExtension: "json"))
+        let url = try XCTUnwrap(networkResources.url(forResource: "demo", withExtension: "json"))
         let network = try JSONDecoder().decode(Network.self, from: Data(contentsOf: url))
         let a = try XCTUnwrap(network.stations.first)
         let b = try XCTUnwrap(network.stations.last)

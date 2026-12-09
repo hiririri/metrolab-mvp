@@ -1,135 +1,296 @@
 import SwiftUI
 import CoreLocation
+import CoreMotion
 import LocoKit
 
+let networkResources: Bundle = {
+    #if SWIFT_PACKAGE
+    return .module
+    #else
+    return Bundle(for: Recorder.self)
+    #endif
+}()
+
 final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
-    @Published var rides: [Ride] = []
-    @Published var message = "等待开始"
-    @Published var recording = false
-    @Published var preview: Ride?
+    #if DEBUG || METRO_FIELD_TEST
+    static let isFieldTestBuild = true
+    #else
+    static let isFieldTestBuild = false
+    #endif
+
+    @Published private(set) var entries: [RideEntry] = []
+    @Published private(set) var message = "已停止"
+    @Published private(set) var captureState = CaptureState.stopped
+    @Published private(set) var wantsRecording: Bool
+    @Published private(set) var preview: Ride?
+    @Published private(set) var storageError: String?
+    @Published private(set) var captureDiagnostics = CaptureDiagnostics()
+    var recording: Bool { captureState == .active }
+
     let network: Network
     let demo: Network
     let hasFeed: Bool
+    struct CaptureDiagnostics {
+        var received = 0
+        var accepted = 0
+        var suggestions = 0
+        var lastFix: Date?
+    }
+
     private let auth = CLLocationManager()
+    private let motion = CMMotionActivityManager()
     private let loco = LocomotionManager.highlander
-    private var last: Point?
-    private let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-    override init() {
+    private let directory: URL
+    private let defaults: UserDefaults
+    private var ledger: RideLedger?
+    private var session = CaptureSession()
+    private var sessionStarted = Date.distantFuture
+    private var requestingMotion = false
+    private var requestedAlways = false
+    private static let intentKey = "metro.capture.enabled"
+    var diagnosticURLs: [URL] {
+        guard Self.isFieldTestBuild else { return [] }
+        return ["samples.ndjson", "rides.json"].map { directory.appendingPathComponent($0) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    override convenience init() {
+        self.init(directory: FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0],
+                  defaults: .standard)
+    }
+
+    init(directory: URL, defaults: UserDefaults) {
         func load(_ name: String) -> Network? {
-            guard let url = Bundle.main.url(forResource: name, withExtension: "json"),
+            guard let url = networkResources.url(forResource: name, withExtension: "json"),
                   let data = try? Data(contentsOf: url) else { return nil }
             return try? JSONDecoder().decode(Network.self, from: data)
         }
+        self.directory = directory
+        self.defaults = defaults
+        wantsRecording = defaults.bool(forKey: Self.intentKey)
         demo = load("demo") ?? Network(stations: [], edges: [])
         let feed = load("metro")
-        hasFeed = feed != nil
-        network = feed ?? Network(stations: [], edges: [])
+        hasFeed = feed.map { !$0.stations.isEmpty && !$0.edges.isEmpty } ?? false
+        network = (feed ?? Network(stations: [], edges: [])).adding(RegionalRail.bundled.network)
         super.init()
         do {
-            let url = directory.appendingPathComponent("rides.json")
-            if FileManager.default.fileExists(atPath: url.path) { rides = try JSONDecoder().decode([Ride].self, from: Data(contentsOf: url)) }
-        } catch { message = error.localizedDescription }
+            let store = try RideLedger(url: directory.appendingPathComponent("ride-ledger.json"))
+            ledger = store
+            entries = store.entries
+        } catch { storageError = error.localizedDescription }
         auth.delegate = self
-        NotificationCenter.default.addObserver(self, selector: #selector(updated), name: .locomotionSampleUpdated, object: loco)
+        let notifications = NotificationCenter.default
+        notifications.addObserver(self, selector: #selector(locationsUpdated(_:)), name: .didUpdateLocations, object: loco)
+        notifications.addObserver(self, selector: #selector(locoChanged), name: .recordingStateChanged, object: loco)
+        refreshPermissions()
     }
-    private var requested = false
+
     func toggle() {
-        if recording {
-            loco.stopRecording(); recording = false; last = nil; requested = false; message = "已停止"
+        wantsRecording.toggle()
+        defaults.set(wantsRecording, forKey: Self.intentKey)
+        requestedAlways = false
+        refreshPermissions()
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) { refreshPermissions() }
+
+    func refreshPermissions() {
+        let location = auth.authorizationStatus
+        let motionStatus = CMMotionActivityManager.authorizationStatus()
+        var state = CaptureState.resolve(wanted: wantsRecording, location: location, motion: motionStatus)
+        var information = "已停止"
+        if wantsRecording {
+            if ledger == nil {
+                state = .blocked
+                information = "无法读取本机行程记录"
+            } else if location == .denied || location == .restricted {
+                information = "请在设置中允许始终定位"
+            } else if location == .notDetermined {
+                information = "等待定位权限"
+                auth.requestWhenInUseAuthorization()
+            } else if location == .authorizedWhenInUse {
+                state = .blocked
+                information = "请允许始终定位，以便锁屏记录"
+                if !requestedAlways {
+                    requestedAlways = true
+                    auth.requestAlwaysAuthorization()
+                }
+            } else if auth.accuracyAuthorization != .fullAccuracy {
+                state = .blocked
+                information = "请在定位设置中开启精确位置"
+            } else if !CMMotionActivityManager.isActivityAvailable() {
+                state = .blocked
+                information = "此设备无法提供运动与健身数据"
+            } else if motionStatus == .notDetermined {
+                information = "等待运动与健身权限"
+                requestMotion()
+            } else if motionStatus != .authorized {
+                information = "请在设置中允许运动与健身"
+            } else {
+                information = "正在记录"
+            }
+        }
+        if state == .active {
+            if !recording || !loco.recordingState.isCurrentRecorder {
+                session.reset()
+                sessionStarted = Date()
+                captureDiagnostics = CaptureDiagnostics()
+                // Keep accepting fixes while waiting at the platform or tram terminus.
+                loco.useLowPowerSleepModeWhileStationary = false
+                loco.startRecording()
+                if !loco.recordingState.isCurrentRecorder {
+                    state = .blocked
+                    information = "采集已中断"
+                }
+            }
         } else {
-            requested = true
-            if auth.authorizationStatus == .notDetermined { auth.requestWhenInUseAuthorization() }
-            else { activate() }
+            session.reset()
+            sessionStarted = .distantFuture
+            if loco.recordingState != .off { loco.stopRecording() }
         }
+        captureState = state
+        message = information
     }
-    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) { activate() }
-    private func activate() {
-        guard requested, !recording else { return }
-        switch auth.authorizationStatus {
-        case .authorizedAlways, .authorizedWhenInUse:
-            recording = true
-            if auth.authorizationStatus == .authorizedWhenInUse { auth.requestAlwaysAuthorization() }
-            loco.startRecording(); message = "采集中"
-        case .denied, .restricted: requested = false; message = "请在设置中允许定位"
-        default: break
-        }
-    }
-    @objc private func updated() {
-        DispatchQueue.main.async { [weak self] in self?.sample() }
-    }
-    private func sample() {
-        guard recording, let fix = loco.rawLocation, fix.horizontalAccuracy >= 0,
-              fix.horizontalAccuracy <= 100, abs(fix.timestamp.timeIntervalSinceNow) < 60,
-              last.map({ fix.timestamp > $0.date }) ?? true else { return }
-        let p = Point(date: fix.timestamp, lat: fix.coordinate.latitude, lon: fix.coordinate.longitude,
-                      accuracy: fix.horizontalAccuracy, motion: String(describing: loco.movingState))
-        do {
-            let url = directory.appendingPathComponent("samples.ndjson")
-            var line = try JSONEncoder().encode(p); line.append(10)
-            if FileManager.default.fileExists(atPath: url.path) {
-                let handle = try FileHandle(forWritingTo: url)
-                defer { try? handle.close() }
-                try handle.seekToEnd(); try handle.write(contentsOf: line)
-            } else { try line.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
-            if let old = last, (120...7200).contains(p.date.timeIntervalSince(old.date)), old.location.distance(from: p.location) > 500 {
-                let next = rides + [network.infer(old, p)]
-                try JSONEncoder().encode(next).write(to: directory.appendingPathComponent("rides.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-                rides = next
-            }
-            last = p; message = "最近采样 " + p.date.formatted(date: .omitted, time: .standard)
-        } catch { message = error.localizedDescription }
-    }
-    func simulate() {
-        guard let a = demo.stations.first, let b = demo.stations.last else { return }
+
+    private func requestMotion() {
+        guard !requestingMotion else { return }
+        requestingMotion = true
         let now = Date()
-        func point(_ s: Station, _ date: Date) -> Point { Point(date: date, lat: s.lat, lon: s.lon, accuracy: 10, motion: "demo") }
-        preview = demo.infer(point(a, now.addingTimeInterval(-480)), point(b, now))
-    }
-}
-@main struct MetroLabApp: App {
-    @StateObject private var model = Recorder()
-    var body: some Scene {
-        WindowGroup {
-            NavigationStack {
-                List {
-                    Section("锁屏采集") {
-                        Text(model.message)
-                        Button(model.recording ? "停止记录" : "开始记录") { model.toggle() }
-                        if !model.hasFeed { Text("尚未导入 IDFM，实测行程将保留为待推断。") }
-                    }
-                    Section("演示") {
-                        Button("回放 Bastille → Châtelet") { model.simulate() }
-                        if let ride = model.preview { row(ride, model.demo) }
-                    }
-                    Section("实测行程") {
-                        ForEach(model.rides.reversed()) { row($0, model.network) }
-                    }
-                    Section("线路亮度") {
-                        let lit = Set(model.rides.filter(\.confirmed).flatMap { $0.candidates.first?.lines ?? [] })
-                        Canvas { context, size in
-                            let net = model.network
-                            let lookup = Dictionary(uniqueKeysWithValues: net.stations.map { ($0.id, $0) })
-                            guard let west = net.stations.map(\.lon).min(), let east = net.stations.map(\.lon).max(),
-                                  let north = net.stations.map(\.lat).max(), let south = net.stations.map(\.lat).min() else { return }
-                            func xy(_ s: Station) -> CGPoint { CGPoint(x: (s.lon-west)/max(east-west,0.001)*size.width, y: (north-s.lat)/max(north-south,0.001)*size.height) }
-                            for edge in net.edges {
-                                guard let a = lookup[edge.a], let b = lookup[edge.b] else { continue }
-                                var path = Path(); path.move(to: xy(a)); path.addLine(to: xy(b))
-                                context.stroke(path, with: .color(lit.contains(edge.line) ? .orange : .gray.opacity(0.35)), lineWidth: 2)
-                            }
-                        }.frame(height: 200)
-                    }
-                }.navigationTitle("巴黎地铁验证")
+        motion.queryActivityStarting(from: now.addingTimeInterval(-60), to: now, to: .main) { [weak self] _, error in
+            guard let self else { return }
+            self.requestingMotion = false
+            if CMMotionActivityManager.authorizationStatus() != .notDetermined {
+                self.refreshPermissions()
+            } else if self.wantsRecording {
+                self.captureState = .blocked
+                self.message = error?.localizedDescription ?? "请检查运动与健身权限"
             }
         }
     }
-    func row(_ ride: Ride, _ network: Network) -> some View {
-        VStack(alignment: .leading) {
-            Text(ride.confirmed ? "已自动确认" : "待推断").bold()
-            ForEach(Array(ride.candidates.enumerated()), id: \.offset) { _, c in
-                Text(c.stops.map { id in network.stations.first { $0.id == id }?.name ?? id }.joined(separator: " → "))
-                Text("线路 " + c.lines.reduce(into: [String]()) { if $0.last != $1 { $0.append($1) } }.joined(separator: " → ")).font(.caption)
+
+    @objc private func locoChanged() {
+        guard !loco.recordingState.isCurrentRecorder else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.session.reset()
+            self.sessionStarted = Date()
+            if self.recording && !self.loco.recordingState.isCurrentRecorder {
+                self.captureState = .blocked
+                self.message = "采集已中断"
             }
         }
     }
+
+    @objc private func locationsUpdated(_ notification: Notification) {
+        guard let fixes = notification.userInfo?["locations"] as? [CLLocation] else { return }
+        DispatchQueue.main.async { [weak self] in self?.consume(fixes) }
+    }
+
+    private func consume(_ fixes: [CLLocation]) {
+        guard recording, let ledger else { return }
+        let now = Date()
+        var diagnostics = captureDiagnostics
+        diagnostics.received += fixes.count
+        var loggedSamples = [Point]()
+        var loggedRides = [Ride]()
+        for fix in fixes.sorted(by: { $0.timestamp < $1.timestamp }) {
+            guard fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= 100,
+                  (-7200...5).contains(fix.timestamp.timeIntervalSince(now)), fix.timestamp >= sessionStarted,
+                  session.previous.map({ fix.timestamp > $0.date }) ?? true else { continue }
+            let point = Point(date: fix.timestamp, lat: fix.coordinate.latitude, lon: fix.coordinate.longitude,
+                              accuracy: fix.horizontalAccuracy, motion: String(describing: loco.movingState),
+                              speed: fix.speed >= 0 && fix.speedAccuracy >= 0 && fix.speedAccuracy <= 3 ? fix.speed : nil)
+            diagnostics.accepted += 1
+            diagnostics.lastFix = fix.timestamp
+            if Self.isFieldTestBuild { loggedSamples.append(point) }
+            guard let ride = session.consume(point, network: network) else { continue }
+            let metroOnly = ride.candidates.first?.lines.allSatisfy { AtlasTransport.mode(for: $0) == .metro } ?? false
+            do {
+                try ledger.upsert(RideEntry(inferred: ride, automatic: Self.isFieldTestBuild && metroOnly))
+                entries = ledger.entries
+                diagnostics.suggestions += 1
+                if Self.isFieldTestBuild { loggedRides.append(ride) }
+            } catch { storageError = error.localizedDescription }
+        }
+        captureDiagnostics = diagnostics
+        if let latest = diagnostics.lastFix {
+            message = "最近采样 " + latest.formatted(date: .omitted, time: .standard)
+        }
+        if Self.isFieldTestBuild {
+            do {
+                try logSamples(loggedSamples)
+                for ride in loggedRides { try logInference(ride) }
+            } catch { storageError = error.localizedDescription }
+        }
+    }
+
+    private func logSamples(_ points: [Point]) throws {
+        guard !points.isEmpty else { return }
+        let url = directory.appendingPathComponent("samples.ndjson")
+        let encoder = JSONEncoder()
+        var data = Data()
+        for point in points {
+            try data.append(encoder.encode(point))
+            data.append(10)
+        }
+        if FileManager.default.fileExists(atPath: url.path) {
+            let handle = try FileHandle(forWritingTo: url)
+            defer { try? handle.close() }
+            try handle.seekToEnd()
+            try handle.write(contentsOf: data)
+        } else {
+            try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+    }
+
+    private func logInference(_ ride: Ride) throws {
+        let url = directory.appendingPathComponent("rides.json")
+        var rides: [Ride] = []
+        if FileManager.default.fileExists(atPath: url.path) {
+            rides = try JSONDecoder().decode([Ride].self, from: Data(contentsOf: url))
+        }
+        rides.append(ride)
+        try JSONEncoder().encode(rides).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    func recordRegionalRide(line: String, from startID: String, to endID: String, arrival: Date) -> Bool {
+        guard AtlasTransport.mode(for: line) != .metro, let ledger,
+              let route = network.directRide(line: line, from: startID, to: endID, arrival: arrival) else { return false }
+        do {
+            try ledger.upsert(RideEntry(ride: route, selectedIndex: 0, userConfirmed: true))
+            entries = ledger.entries
+            storageError = nil
+            return true
+        } catch {
+            storageError = error.localizedDescription
+            return false
+        }
+    }
+
+    @discardableResult
+    func confirm(_ id: UUID, candidate: Int) -> Bool {
+        guard let ledger, var entry = entries.first(where: { $0.id == id }),
+              entry.ride.candidates.indices.contains(candidate) else { return false }
+        entry.selectedIndex = candidate
+        entry.userConfirmed = true
+        do {
+            try ledger.upsert(entry)
+            entries = ledger.entries
+            storageError = nil
+            return true
+        } catch { storageError = error.localizedDescription; return false }
+    }
+
+    @discardableResult
+    func delete(_ id: UUID) -> Bool {
+        guard let ledger else { return false }
+        do {
+            try ledger.delete(id: id)
+            entries = ledger.entries
+            storageError = nil
+            return true
+        } catch { storageError = error.localizedDescription; return false }
+    }
+
+    func simulate() { preview = demo.replay(at: Date()) }
 }

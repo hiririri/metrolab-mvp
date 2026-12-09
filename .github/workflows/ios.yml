@@ -11,18 +11,25 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+      - name: Validate bundled map geometry
+        run: python3 -m unittest discover -s Tests -p 'test_*.py'
       - name: Install build tools
         run: |
           command -v xcodegen || brew install xcodegen
-          command -v pod || brew install cocoapods
-      - name: Generate workspace
+      - name: Select a Liquid Glass SDK
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          sudo xcode-select --switch "$XCODE/Contents/Developer"
+          xcrun --sdk iphoneos --show-sdk-version
+      - name: Prepare Swift package dependencies
+        run: bash scripts/prepare-ios-build.sh
+      - name: Generate Xcode project
         run: |
           xcodegen generate
-          pod install --repo-update
       - name: Build and test on iPhone simulator
         run: |
           DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for r,ds in json.load(sys.stdin)["devices"].items() if ".iOS-" in r for d in ds if d["name"].startswith("iPhone")))')
-          xcodebuild test -workspace MetroLab.xcworkspace -scheme MetroLab -destination "id=$DEVICE" -parallel-testing-enabled NO -resultBundlePath MetroLabTests.xcresult
+          xcodebuild test -clonedSourcePackagesDirPath "$PWD/.build" -project MetroLab.xcodeproj -scheme MetroLab -destination "id=$DEVICE" -parallel-testing-enabled NO -resultBundlePath MetroLabTests.xcresult
       - uses: actions/upload-artifact@v4
         if: always()
         with:

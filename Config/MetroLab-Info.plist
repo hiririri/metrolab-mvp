@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDisplayName</key>
+    <string>MetroScope</string>
+    <key>UILaunchScreen</key>
+    <dict/>
+    <key>UIBackgroundModes</key>
+    <array>
+        <string>location</string>
+    </array>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>记录行程端点以验证地铁路线。</string>
+    <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+    <string>锁屏后继续记录地铁行程端点。</string>
+    <key>NSMotionUsageDescription</key>
+    <string>记录移动状态以辅助识别行程。</string>
+</dict>
+</plist>

@@ -1,0 +1,7 @@
+/.build/
+/.swiftpm/
+/.bsp/
+/xtool/
+/MetroLab.xcodeproj/
+/Config/Info.plist
+/MetroLabTests.xcresult/

@@ -12,6 +12,7 @@ struct Point: Codable {
     let date: Date
     let lat, lon, accuracy: Double
     let motion: String
+    var speed: Double? = nil
     var location: CLLocation { CLLocation(latitude: lat, longitude: lon) }
 }
 struct Candidate: Codable {
