@@ -60,9 +60,9 @@ struct LineDetailView: View {
         HStack(spacing: 16) {
             ZStack {
                 Circle()
-                    .fill(color.opacity(0.22))
-                    .frame(width: 96, height: 96)
-                    .blur(radius: 14)
+                    .fill(color.opacity(0.12))
+                    .overlay(Circle().strokeBorder(color.opacity(0.32), lineWidth: 1))
+                    .frame(width: 90, height: 90)
                 AtlasTrainIcon(line: lineID, color: color)
                     .frame(width: 78, height: 88)
             }

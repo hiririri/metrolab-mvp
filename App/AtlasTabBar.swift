@@ -174,7 +174,7 @@ struct AtlasTabBar: View {
                         lineWidth: isDragging ? 1.1 : 0.8
                     )
             }
-            .shadow(color: AtlasStyle.accent.opacity(isDragging ? 0.24 : 0.10), radius: isDragging ? 10 : 5, y: 0)
+            .shadow(color: .black.opacity(isDragging ? 0.28 : 0.16), radius: isDragging ? 8 : 4, y: 2)
 
         if reduceTransparency {
             basePill

@@ -2,28 +2,29 @@ import SwiftUI
 
 enum AtlasStyle {
     static let canvas = Color(red: 11/255, green: 20/255, blue: 26/255)
-    static let accent = Color(red: 197/255, green: 244/255, blue: 221/255)
-    static let muted = Color(red: 155/255, green: 176/255, blue: 176/255)
+    static let accent = Color(red: 178/255, green: 224/255, blue: 205/255)
+    static let muted = Color(red: 150/255, green: 169/255, blue: 171/255)
     static let surface = Color(red: 22/255, green: 37/255, blue: 44/255)
     static let surfaceElevated = Color(red: 30/255, green: 50/255, blue: 58/255)
     static let border = Color.white.opacity(0.14)
-    static let warning = Color(red: 248/255, green: 196/255, blue: 92/255)
-    static let danger = Color(red: 242/255, green: 112/255, blue: 108/255)
+    static let warning = Color(red: 232/255, green: 186/255, blue: 96/255)
+    static let danger = Color(red: 224/255, green: 114/255, blue: 108/255)
     static let ticketPaper = Color(red: 241/255, green: 228/255, blue: 206/255)
 
     static let background = LinearGradient(
-        colors: [Color(red: 25/255, green: 43/255, blue: 50/255), canvas],
+        colors: [Color(red: 24/255, green: 40/255, blue: 47/255), canvas],
         startPoint: .topLeading, endPoint: .bottomTrailing
     )
     static let mapBackground = RadialGradient(
-        colors: [Color(red: 33/255, green: 57/255, blue: 66/255), canvas],
+        colors: [Color(red: 29/255, green: 49/255, blue: 57/255), canvas],
         center: UnitPoint(x: 0.42, y: 0.42), startRadius: 18, endRadius: 360
     )
 
-    static let lineColors = ["1": "ffcf35", "2": "528cf1", "3": "b7b45a", "3bis": "88cfe4",
-                             "4": "e16ac6", "5": "ff9851", "6": "82e1ac", "7": "f7a8c8",
-                             "7bis": "86d9b4", "8": "dba9e8", "9": "d3de52", "10": "e3b543",
-                             "11": "bf9676", "12": "36b98f", "13": "8fe0ff", "14": "b887ff"]
+    // Calibrated matte Parisian enamel tones for crisp, non-neon legibility on dark atlas canvas.
+    static let lineColors = ["1": "e5bc52", "2": "5c89cc", "3": "a8a45e", "3bis": "7fb8cc",
+                             "4": "c76cb0", "5": "dc8d59", "6": "78bea0", "7": "d99ab3",
+                             "7bis": "7eba9f", "8": "bca0ca", "9": "bfc663", "10": "cfa853",
+                             "11": "a88469", "12": "479e82", "13": "7dbce0", "14": "9e7fd6"]
 
     static let models = ["1": "MP 05", "2": "MF 01", "3": "MF 67", "3bis": "MF 67",
                          "4": "MP 14", "5": "MF 01", "6": "MP 89", "7": "MF 77",

@@ -84,8 +84,8 @@ struct MapLayersSheet: View {
             sectionTitle("轨迹样式")
             VStack(spacing: 0) {
                 styleOption(
-                    title: "乘坐频率热力",
-                    subtitle: "1 次虚线 · 2–4 次实线 · 5+ 次高亮发光",
+                    title: "乘坐频率刻度",
+                    subtitle: "1 次虚线 · 2–4 次哑光实线 · 5+ 次加粗双轨",
                     selected: !visitedOnly
                 ) {
                     visitedOnly = false
@@ -93,7 +93,7 @@ struct MapLayersSheet: View {
                 Divider().overlay(AtlasStyle.border)
                 styleOption(
                     title: "探索点亮模式",
-                    subtitle: "统一高亮所有乘坐过的区间，突出覆盖进度",
+                    subtitle: "统一标记所有乘坐过的区间，突出覆盖进度",
                     selected: visitedOnly
                 ) {
                     visitedOnly = true
@@ -122,13 +122,14 @@ struct MapLayersSheet: View {
                 var path = Path()
                 path.move(to: CGPoint(x: 0, y: size.height / 2))
                 path.addLine(to: CGPoint(x: size.width, y: size.height / 2))
+                let tone = count == 0 ? Color.secondary.opacity(0.6) : AtlasStyle.color(for: "1").opacity(count == 1 ? 0.8 : 0.95)
                 context.stroke(
                     path,
-                    with: .color(count == 0 ? .secondary : AtlasStyle.accent),
-                    style: StrokeStyle(lineWidth: count >= 5 ? 4.5 : 2, lineCap: .round, dash: count == 1 ? [3, 2] : [])
+                    with: .color(tone),
+                    style: StrokeStyle(lineWidth: count >= 5 ? 4.5 : (count == 2 ? 3 : 2), lineCap: .round, dash: count == 1 ? [3.5, 2.5] : [])
                 )
                 if count >= 5 {
-                    context.stroke(path, with: .color(.white), lineWidth: 1)
+                    context.stroke(path, with: .color(AtlasStyle.ticketPaper.opacity(0.45)), lineWidth: 0.9)
                 }
             }
             .frame(width: 18, height: 10)

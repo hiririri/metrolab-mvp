@@ -110,26 +110,25 @@ struct MetroNetworkCanvas: View {
                     context.stroke(rail.path.applying(transform), with: .color(neutral), style: StrokeStyle(lineWidth: railWidth, lineCap: .round, lineJoin: .round))
                 }
 
-                // Pass 3: Draw visited/selected segment casings together before colored strokes.
-                if current.zoom >= 1.8 {
-                    for track in visible {
-                        let count = track.count(totals: totals, directed: directed)
-                        if count > 0 || track.isSelected(selected) {
-                            let path = track.screenPath(using: transform, offsetScale: parallelOffsetScale)
-                            drawSegmentCasing(path, count: count, strokeScale: strokeScale, in: context)
-                        }
+                // Pass 3: Draw visited/selected segment casings together before colored strokes
+                // so matte enamel lines separate cleanly from unvisited crossings at all zoom levels.
+                for track in visible {
+                    let count = track.count(totals: totals, directed: directed)
+                    if count > 0 || track.isSelected(selected) {
+                        let path = track.screenPath(using: transform, offsetScale: parallelOffsetScale)
+                        drawSegmentCasing(path, count: count, strokeScale: strokeScale, zoom: current.zoom, in: context)
                     }
-                    for rail in displayedRail {
-                        for segment in rail.segments {
-                            let count = totals[segment.key, default: 0]
-                            if count > 0 || segment.key == selected {
-                                drawSegmentCasing(segment.path.applying(transform), count: count, strokeScale: strokeScale, in: context)
-                            }
+                }
+                for rail in displayedRail {
+                    for segment in rail.segments {
+                        let count = totals[segment.key, default: 0]
+                        if count > 0 || segment.key == selected {
+                            drawSegmentCasing(segment.path.applying(transform), count: count, strokeScale: strokeScale, zoom: current.zoom, in: context)
                         }
                     }
                 }
 
-                // Pass 4: Draw visited/selected segment strokes & glows cleanly on top.
+                // Pass 4: Draw visited/selected matte enamel segment strokes cleanly on top.
                 for track in visible {
                     let count = track.count(totals: totals, directed: directed)
                     if count > 0 || track.isSelected(selected) {
@@ -501,57 +500,70 @@ struct MetroNetworkCanvas: View {
         return min(0.32, max(0.0, ramp * 0.32))
     }
 
-    private func drawSegmentCasing(_ path: Path, count recordedCount: Int, strokeScale: CGFloat, in context: GraphicsContext) {
+    private func drawSegmentCasing(_ path: Path, count recordedCount: Int, strokeScale: CGFloat, zoom: CGFloat, in context: GraphicsContext) {
         let count = visitedOnly && recordedCount > 0 ? 2 : recordedCount
-        let baseWidth: CGFloat = count == 0 ? 1.8 : (count == 1 ? 2.4 : min(5.2, 2.5 + log2(CGFloat(count)) * 0.45))
+        let baseWidth: CGFloat = count == 0 ? 1.6 : (count == 1 ? 2.1 : (count < 5 ? min(3.8, 2.7 + log2(CGFloat(count)) * 0.42) : min(5.0, 3.8 + log2(CGFloat(count)) * 0.32)))
         let width = baseWidth * strokeScale
+        let extra: CGFloat = zoom >= 1.8
+            ? (count >= 5 ? 2.8 : 2.0)
+            : (count >= 5 ? 1.8 : 1.2)
         context.stroke(
             path,
-            with: .color(field.opacity(0.72)),
-            style: StrokeStyle(lineWidth: width + 2.2, lineCap: .round, lineJoin: .round)
+            with: .color(field.opacity(count >= 5 ? 0.9 : 0.78)),
+            style: StrokeStyle(lineWidth: width + extra, lineCap: .round, lineJoin: .round)
         )
     }
 
     private func drawSegment(_ path: Path, color: Color, count recordedCount: Int, isSelected: Bool,
                              isFocused: Bool, strokeScale: CGFloat, in context: GraphicsContext) {
         let count = visitedOnly && recordedCount > 0 ? 2 : recordedCount
-        let baseWidth: CGFloat = count == 0 ? 1.8 : (count == 1 ? 2.4 : min(5.2, 2.5 + log2(CGFloat(count)) * 0.45))
+        let baseWidth: CGFloat
+        if count == 0 {
+            baseWidth = 1.6
+        } else if count == 1 {
+            baseWidth = 2.1
+        } else if count < 5 {
+            baseWidth = min(3.8, 2.7 + log2(CGFloat(count)) * 0.42)
+        } else {
+            baseWidth = min(5.0, 3.8 + log2(CGFloat(count)) * 0.32)
+        }
         let width = baseWidth * strokeScale
-        let dash: [CGFloat] = count == 1 ? [4 * strokeScale, 3 * strokeScale] : []
+        let dash: [CGFloat] = count == 1 ? [4.5 * strokeScale, 3.5 * strokeScale] : []
 
         if isSelected {
             context.stroke(
                 path,
-                with: .color(.white),
-                style: StrokeStyle(lineWidth: width + 4, lineCap: .round, lineJoin: .round)
+                with: .color(AtlasStyle.ticketPaper.opacity(0.92)),
+                style: StrokeStyle(lineWidth: width + 3.2, lineCap: .round, lineJoin: .round)
             )
         }
-        if count >= 5 {
-            var glow = context
-            glow.addFilter(.blur(radius: 2.2 * strokeScale))
-            glow.stroke(path, with: .color(color.opacity(0.45)), lineWidth: width + 2.6 * strokeScale)
-        }
-        let strength = 1 - 0.5 / sqrt(Double(max(1, count)))
-        let base = scheme == .dark ? Color(red: 0.24, green: 0.34, blue: 0.35) : Color(red: 0.60, green: 0.66, blue: 0.68)
-        var ink = count > 0 ? color.opacity(strength) : base
-        if isFocused && count == 0 { ink = color.opacity(0.55) }
+
+        let base = scheme == .dark ? Color(red: 0.23, green: 0.32, blue: 0.34) : Color(red: 0.60, green: 0.66, blue: 0.68)
+        let inkAlpha: Double = count == 1 ? 0.78 : (count < 5 ? 0.92 : 1.0)
+        var ink = count > 0 ? color.opacity(inkAlpha) : base
+        if isFocused && count == 0 { ink = color.opacity(0.46) }
+
         if scheme == .light && count > 0 {
             context.stroke(
                 path,
-                with: .color(.black.opacity(0.65)),
+                with: .color(.black.opacity(0.55)),
                 style: StrokeStyle(lineWidth: width + 0.6, lineCap: .round, lineJoin: .round, dash: dash)
             )
         }
+
+        // Matte enamel track band (no neon blur bloom).
         context.stroke(
             path,
             with: .color(ink),
             style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round, dash: dash)
         )
+
+        // For 5+ rides, add a restrained warm parchment center groove like an embossed enamel double-rail.
         if count >= 5 {
             context.stroke(
                 path,
-                with: .color(.white.opacity(strength)),
-                style: StrokeStyle(lineWidth: 0.9 * strokeScale, lineCap: .round, lineJoin: .round)
+                with: .color(AtlasStyle.ticketPaper.opacity(0.42)),
+                style: StrokeStyle(lineWidth: 0.85 * strokeScale, lineCap: .round, lineJoin: .round)
             )
         }
     }
@@ -653,47 +665,49 @@ struct MetroNetworkCanvas: View {
                 guard visible.contains(point) else { continue }
 
                 if isEndpoint {
-                    let auraRadius: CGFloat = 10.5 * min(1.25, strokeScale)
-                    let aura = Path(ellipseIn: CGRect(x: point.x - auraRadius, y: point.y - auraRadius, width: auraRadius * 2, height: auraRadius * 2))
-                    context.fill(aura, with: .color(AtlasStyle.accent.opacity(0.24)))
+                    // Clean architectural double-ring pin (no neon aura blur).
+                    let outerR: CGFloat = 6.2 * min(1.22, strokeScale)
+                    let outer = Path(ellipseIn: CGRect(x: point.x - outerR, y: point.y - outerR, width: outerR * 2, height: outerR * 2))
+                    context.fill(outer, with: .color(field))
+                    context.stroke(outer, with: .color(AtlasStyle.ticketPaper), lineWidth: 1.8)
 
-                    let radius: CGFloat = 5.0 * min(1.25, strokeScale)
-                    let circle = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2))
-                    context.fill(circle, with: .color(AtlasStyle.accent))
-                    context.stroke(circle, with: .color(.white), lineWidth: 2)
+                    let innerR: CGFloat = 2.8 * min(1.22, strokeScale)
+                    let inner = Path(ellipseIn: CGRect(x: point.x - innerR, y: point.y - innerR, width: innerR * 2, height: innerR * 2))
+                    let pinColor = selected.flatMap { geometry.colors[$0.line] } ?? AtlasStyle.accent
+                    context.fill(inner, with: .color(pinColor))
                 } else if isInterchange || item.major {
-                    let radius: CGFloat = (isInterchange ? 3.2 : 2.7) * min(1.38, strokeScale)
+                    let radius: CGFloat = (isInterchange ? 3.2 : 2.7) * min(1.36, strokeScale)
                     let outerRadius = radius + 1.4
                     let halo = Path(ellipseIn: CGRect(x: point.x - outerRadius, y: point.y - outerRadius, width: outerRadius * 2, height: outerRadius * 2))
-                    context.fill(halo, with: .color(field.opacity(0.85 * alpha)))
+                    context.fill(halo, with: .color(field.opacity(0.88 * alpha)))
 
                     let circle = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2))
-                    context.fill(circle, with: .color(isVisited ? AtlasStyle.canvas.opacity(alpha) : field.opacity(alpha)))
+                    context.fill(circle, with: .color(field.opacity(alpha)))
                     context.stroke(
                         circle,
-                        with: .color((isVisited ? Color.white : Color.white.opacity(0.76)).opacity(alpha)),
-                        lineWidth: (isVisited ? 1.65 : 1.25) * min(1.25, strokeScale)
+                        with: .color((isVisited ? AtlasStyle.ticketPaper : Color.white.opacity(0.68)).opacity(alpha)),
+                        lineWidth: (isVisited ? 1.55 : 1.15) * min(1.25, strokeScale)
                     )
                     if isVisited {
                         let coreR = max(1.1, radius * 0.42)
                         let core = Path(ellipseIn: CGRect(x: point.x - coreR, y: point.y - coreR, width: coreR * 2, height: coreR * 2))
-                        let coreColor = line.flatMap { geometry.colors[$0] } ?? AtlasStyle.accent
+                        let coreColor = line.flatMap { geometry.colors[$0] } ?? AtlasStyle.ticketPaper
                         context.fill(core, with: .color(coreColor.opacity(alpha)))
                     }
                 } else {
-                    let radius: CGFloat = (isVisited ? 2.5 : 1.9) * min(1.32, strokeScale)
+                    let radius: CGFloat = (isVisited ? 2.4 : 1.85) * min(1.3, strokeScale)
                     let outerRadius = radius + 1.1
                     let halo = Path(ellipseIn: CGRect(x: point.x - outerRadius, y: point.y - outerRadius, width: outerRadius * 2, height: outerRadius * 2))
-                    context.fill(halo, with: .color(field.opacity(0.8 * alpha)))
+                    context.fill(halo, with: .color(field.opacity(0.84 * alpha)))
 
                     let circle = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2))
-                    let accentTone: Color = line.flatMap { geometry.colors[$0] } ?? AtlasStyle.accent
+                    let accentTone: Color = line.flatMap { geometry.colors[$0] } ?? AtlasStyle.ticketPaper
                     if isVisited {
                         context.fill(circle, with: .color(accentTone.opacity(alpha)))
-                        context.stroke(circle, with: .color(.white.opacity(0.82 * alpha)), lineWidth: 0.9)
+                        context.stroke(circle, with: .color(AtlasStyle.ticketPaper.opacity(0.75 * alpha)), lineWidth: 0.85)
                     } else {
                         context.fill(circle, with: .color(field.opacity(alpha)))
-                        context.stroke(circle, with: .color(Color.white.opacity(0.55 * alpha)), lineWidth: 1.0)
+                        context.stroke(circle, with: .color(Color.white.opacity(0.48 * alpha)), lineWidth: 0.95)
                     }
                 }
             }
@@ -730,21 +744,21 @@ struct MetroNetworkCanvas: View {
                 guard visible.contains(point) else { continue }
 
                 if selected {
-                    let auraR: CGFloat = 10
-                    let aura = Path(ellipseIn: CGRect(x: point.x - auraR, y: point.y - auraR, width: auraR * 2, height: auraR * 2))
-                    context.fill(aura, with: .color(AtlasStyle.accent.opacity(0.24)))
-                    let r: CGFloat = 5.2
-                    let circle = Path(ellipseIn: CGRect(x: point.x - r, y: point.y - r, width: r * 2, height: r * 2))
-                    context.fill(circle, with: .color(AtlasStyle.accent))
-                    context.stroke(circle, with: .color(.white), lineWidth: 2)
+                    let outerR: CGFloat = 6.2
+                    let outer = Path(ellipseIn: CGRect(x: point.x - outerR, y: point.y - outerR, width: outerR * 2, height: outerR * 2))
+                    context.fill(outer, with: .color(field))
+                    context.stroke(outer, with: .color(AtlasStyle.ticketPaper), lineWidth: 1.8)
+                    let innerR: CGFloat = 2.8
+                    let inner = Path(ellipseIn: CGRect(x: point.x - innerR, y: point.y - innerR, width: innerR * 2, height: innerR * 2))
+                    context.fill(inner, with: .color(rail.color))
                 } else {
-                    let radius: CGFloat = (isVisited ? 2.8 : (line == nil ? 2.1 : 2.6)) * min(1.35, strokeScale)
+                    let radius: CGFloat = (isVisited ? 2.6 : (line == nil ? 2.0 : 2.4)) * min(1.32, strokeScale)
                     let outerR = radius + 1.2
                     let halo = Path(ellipseIn: CGRect(x: point.x - outerR, y: point.y - outerR, width: outerR * 2, height: outerR * 2))
-                    context.fill(halo, with: .color(field.opacity(0.82)))
+                    context.fill(halo, with: .color(field.opacity(0.84)))
                     let circle = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2))
                     context.fill(circle, with: .color(isVisited ? rail.color : field))
-                    context.stroke(circle, with: .color(.white.opacity(isVisited ? 0.9 : 0.65)), lineWidth: isVisited ? 1.2 : 1.0)
+                    context.stroke(circle, with: .color(AtlasStyle.ticketPaper.opacity(isVisited ? 0.82 : 0.55)), lineWidth: isVisited ? 1.1 : 0.95)
                 }
             }
         }

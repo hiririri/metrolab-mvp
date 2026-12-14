@@ -496,25 +496,20 @@ struct MetroMapView: View {
             .padding(.trailing, 11)
             .frame(height: 38)
             .background(
-                LinearGradient(
-                    colors: [color.opacity(0.38), color.opacity(0.18)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                ),
+                AtlasStyle.surfaceElevated.opacity(0.92),
                 in: Capsule()
             )
             .overlay {
                 Capsule()
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [.white.opacity(0.65), color.opacity(0.9)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 1.2
-                    )
+                    .fill(color.opacity(0.14))
+                    .allowsHitTesting(false)
             }
-            .shadow(color: color.opacity(0.4), radius: 8, y: 2)
+            .overlay {
+                Capsule()
+                    .strokeBorder(color.opacity(0.62), lineWidth: 1.1)
+                    .allowsHitTesting(false)
+            }
+            .shadow(color: .black.opacity(0.28), radius: 6, y: 2)
             .transition(.scale(scale: 0.92).combined(with: .opacity))
         } else {
             ZStack(alignment: .bottomTrailing) {
