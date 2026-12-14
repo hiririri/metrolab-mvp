@@ -17,29 +17,36 @@ struct CaptureSession {
     private(set) var previous: Point?
     private var continuous = ContinuousRailCapture()
 
+    private var graph: [String: [Edge]]?
+
     mutating func reset() { self = CaptureSession() }
+
+    mutating func endIfEditing(_ id: UUID) { continuous.endIfEditing(id) }
+
+    mutating func finish() -> Ride? {
+        previous = nil
+        return continuous.finish()
+    }
 
     mutating func consume(_ point: Point, network: Network) -> Ride? {
         let old = previous
         guard old.map({ point.date > $0.date }) ?? true else { return nil }
         previous = point
+        if graph == nil { graph = network.captureGraph }
+        var gap = false
         if let old {
             let duration = point.date.timeIntervalSince(old.date)
-            let distance = old.location.distance(from: point.location)
-            let legacyGap = (120...7200).contains(duration) && distance > 500
-            let shortGap = (65..<120).contains(duration) && distance > 250 && distance / duration >= 2.8
-            if legacyGap || shortGap {
-                let inferred = network.infer(old, point)
-                if !inferred.candidates.isEmpty {
-                    continuous.reset()
-                    return Ride(start: old, end: point, candidates: inferred.candidates,
-                                confirmed: legacyGap && inferred.confirmed)
-                }
-            } else if duration > 7200 {
-                continuous.reset()
+            if duration > 7200 {
+                continuous = ContinuousRailCapture()
+            } else if duration >= 65 {
+                let distance = old.location.distance(from: point.location)
+                let speed = distance / duration
+                gap = distance > 250 && (2.8...28).contains(speed) &&
+                    !old.roadActivity && !point.roadActivity &&
+                    max(old.speed ?? 0, point.speed ?? 0) < 4.5
             }
         }
-        return continuous.consume(point, previous: old, network: network)
+        return continuous.consume(point, previous: old, network: network, graph: graph ?? [:], gap: gap)
     }
 }
 

@@ -615,10 +615,10 @@ struct RideDetailView: View {
                     ForEach(entry.ride.candidates.indices, id: \.self) { index in
                         let candidate = entry.ride.candidates[index]
                         let isSelected = choice == index
-                        Button {
-                            choice = index
-                        } label: {
-                            HStack(spacing: 12) {
+                        HStack(spacing: 12) {
+                            Button {
+                                choice = index
+                            } label: {
                                 VStack(alignment: .leading, spacing: 5) {
                                     Text(catalogue.endpoints(candidate))
                                         .font(.system(.headline, design: .serif))
@@ -627,21 +627,31 @@ struct RideDetailView: View {
                                         .font(.subheadline)
                                         .foregroundStyle(AtlasStyle.muted)
                                 }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-
-                                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                                    .font(.title3)
-                                    .foregroundStyle(isSelected ? AtlasStyle.accent : AtlasStyle.muted)
-                                    .accessibilityHidden(true)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
                             }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 14)
-                            .frame(minHeight: 56)
-                            .background(isSelected ? AtlasStyle.accent.opacity(0.1) : .clear)
-                            .contentShape(Rectangle())
+                            .accessibilityAddTraits(isSelected ? .isSelected : [])
+                            .accessibilityHint("预览沿途站点")
+
+                            if entry.selectedIndex == index {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.title3)
+                                    .foregroundStyle(AtlasStyle.accent)
+                                    .accessibilityLabel(entry.statusLabel)
+                            } else {
+                                Button(entry.selectedIndex == nil ? "确认" : "改选") {
+                                    saveRoute(index)
+                                }
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(AtlasStyle.accent)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .accessibilityLabel("确认 \(catalogue.itinerary(candidate))")
+                            }
                         }
                         .buttonStyle(.plain)
-                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(isSelected ? AtlasStyle.accent.opacity(0.1) : .clear)
                         if index < entry.ride.candidates.count - 1 {
                             Divider().overlay(AtlasStyle.border)
                         }
@@ -654,7 +664,11 @@ struct RideDetailView: View {
 
     private func confirmRoute() {
         guard let choice else { return }
-        if model.confirm(id, candidate: choice) {
+        saveRoute(choice)
+    }
+
+    private func saveRoute(_ index: Int) {
+        if model.confirm(id, candidate: index) {
             confirmTrigger += 1
             dismiss()
         } else {

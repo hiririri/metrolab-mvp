@@ -86,6 +86,12 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func toggle() {
+        if recording, let ride = session.finish() {
+            do {
+                try ledger?.upsert(RideEntry(inferred: ride, automatic: true))
+                entries = ledger?.entries ?? entries
+            } catch { storageError = error.localizedDescription }
+        }
         wantsRecording.toggle()
         defaults.set(wantsRecording, forKey: Self.intentKey)
         requestedAlways = false
@@ -193,22 +199,23 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         diagnostics.received += fixes.count
         var loggedSamples = [Point]()
         var loggedRides = [Ride]()
+        let activity = loco.locomotionSample().coreMotionActivityType?.rawValue
         for fix in fixes.sorted(by: { $0.timestamp < $1.timestamp }) {
             guard fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= 100,
                   (-7200...5).contains(fix.timestamp.timeIntervalSince(now)), fix.timestamp >= sessionStarted,
                   session.previous.map({ fix.timestamp > $0.date }) ?? true else { continue }
             let point = Point(date: fix.timestamp, lat: fix.coordinate.latitude, lon: fix.coordinate.longitude,
-                              accuracy: fix.horizontalAccuracy, motion: String(describing: loco.movingState),
+                              accuracy: fix.horizontalAccuracy, motion: abs(fix.timestamp.timeIntervalSince(now)) <= 10 ? activity ?? "unknown" : "unknown",
                               speed: fix.speed >= 0 && fix.speedAccuracy >= 0 && fix.speedAccuracy <= 3 ? fix.speed : nil)
             diagnostics.accepted += 1
             diagnostics.lastFix = fix.timestamp
             if Self.isFieldTestBuild { loggedSamples.append(point) }
             guard let ride = session.consume(point, network: network) else { continue }
-            let metroOnly = ride.candidates.first?.lines.allSatisfy { AtlasTransport.mode(for: $0) == .metro } ?? false
+            let isNew = !entries.contains { $0.id == ride.id }
             do {
-                try ledger.upsert(RideEntry(inferred: ride, automatic: Self.isFieldTestBuild && metroOnly))
+                try ledger.upsert(RideEntry(inferred: ride, automatic: true))
                 entries = ledger.entries
-                diagnostics.suggestions += 1
+                if isNew { diagnostics.suggestions += 1 }
                 if Self.isFieldTestBuild { loggedRides.append(ride) }
             } catch { storageError = error.localizedDescription }
         }
@@ -249,6 +256,7 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         if FileManager.default.fileExists(atPath: url.path) {
             rides = try JSONDecoder().decode([Ride].self, from: Data(contentsOf: url))
         }
+        rides.removeAll { $0.id == ride.id }
         rides.append(ride)
         try JSONEncoder().encode(rides).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
@@ -292,6 +300,7 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         entry.userConfirmed = true
         do {
             try ledger.upsert(entry)
+            session.endIfEditing(id)
             entries = ledger.entries
             storageError = nil
             return true
@@ -303,6 +312,7 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         guard let ledger else { return false }
         do {
             try ledger.delete(id: id)
+            session.endIfEditing(id)
             entries = ledger.entries
             storageError = nil
             return true
