@@ -111,6 +111,7 @@ extension Date.FormatStyle {
 
 private struct AtlasGlass: ViewModifier {
     let radius: CGFloat
+    let interactive: Bool
     @Environment(\.accessibilityReduceTransparency) private var opaque
 
     @ViewBuilder func body(content: Content) -> some View {
@@ -121,7 +122,11 @@ private struct AtlasGlass: ViewModifier {
         } else {
             #if compiler(>=6.2) && canImport(FoundationModels)
             if #available(iOS 26, *) {
-                content.glassEffect(.regular, in: shape)
+                if interactive {
+                    content.glassEffect(.regular.interactive(), in: shape)
+                } else {
+                    content.glassEffect(.regular, in: shape)
+                }
             } else {
                 fallback(content, shape: shape)
             }
@@ -132,8 +137,19 @@ private struct AtlasGlass: ViewModifier {
     }
 
     private func fallback(_ content: Content, shape: RoundedRectangle) -> some View {
-        content.background(.regularMaterial, in: shape)
-            .overlay { shape.strokeBorder(.white.opacity(0.21)).allowsHitTesting(false) }
+        content
+            .background(.ultraThinMaterial, in: shape)
+            .overlay {
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [.white.opacity(0.32), .white.opacity(0.08)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 0.8
+                )
+                .allowsHitTesting(false)
+            }
     }
 }
 
@@ -152,8 +168,8 @@ private struct AtlasCard: ViewModifier {
 }
 
 extension View {
-    func atlasGlass(radius: CGFloat = 24) -> some View {
-        modifier(AtlasGlass(radius: radius))
+    func atlasGlass(radius: CGFloat = 24, interactive: Bool = false) -> some View {
+        modifier(AtlasGlass(radius: radius, interactive: interactive))
     }
 
     func atlasCard(radius: CGFloat = 20) -> some View {

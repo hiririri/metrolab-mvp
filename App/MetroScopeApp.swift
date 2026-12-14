@@ -16,7 +16,7 @@ struct MetroScopeApp: App {
 
     var body: some Scene {
         WindowGroup {
-            VStack(spacing: 0) {
+            ZStack(alignment: .bottom) {
                 ZStack {
                     tab(.atlas, path: $router.atlasPath) {
                         MetroMapView(model: model, catalogue: catalogue, router: router)
@@ -32,18 +32,19 @@ struct MetroScopeApp: App {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: router.page)
 
                 if router.isAtRootOfCurrentTab {
                     AtlasTabBar(selection: router.page, pending: model.pendingCount) { target in
                         router.selectTab(target)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 6)
-                    .layoutPriority(1)
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, 6)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .zIndex(10)
                 }
             }
-            .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: router.isAtRootOfCurrentTab)
+            .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.84), value: router.isAtRootOfCurrentTab)
             .background {
                 if router.page == .atlas {
                     AtlasStyle.mapBackground.ignoresSafeArea()
@@ -74,6 +75,7 @@ struct MetroScopeApp: App {
     ) -> some View {
         NavigationStack(path: path) {
             content()
+                .safeAreaPadding(.bottom, tab == .atlas ? 0 : (router.isAtRootOfCurrentTab ? 72 : 0))
                 .navigationDestination(for: AtlasDestination.self) { destination in
                     destinationView(destination)
                 }
