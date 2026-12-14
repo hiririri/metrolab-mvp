@@ -5,6 +5,8 @@ final class SegmentCatalogue: ObservableObject {
         let station: Station
         let lines: Set<String>
         let major: Bool
+        let interchangeCount: Int
+        let isTerminal: Bool
     }
 
     let anchors: [LabelAnchor]
@@ -17,20 +19,52 @@ final class SegmentCatalogue: ObservableObject {
         let stationMap = Dictionary(uniqueKeysWithValues: network.stations.map { ($0.id, $0) })
         let names = stationMap.mapValues(\.name)
         self.names = names
-        let majors = ["Châtelet", "Gare de Lyon", "Nation", "Saint-Denis Pleyel", "Aéroport d’Orly",
-                      "Aéroport d'Orly", "La Défense", "Bastille", "Château de Vincennes", "Bercy"]
+        let majors = [
+            "Châtelet", "Gare de Lyon", "Saint-Lazare", "République", "Gare du Nord",
+            "Montparnasse - Bienvenüe", "Nation", "Charles de Gaulle - Étoile",
+            "Bastille", "La Défense", "Saint-Denis Pleyel", "Aéroport d’Orly",
+            "Aéroport d'Orly", "Place d'Italie", "Place d’Italie", "Opéra",
+            "Concorde", "Strasbourg - Saint-Denis", "Gare de l'Est", "Gare de l’Est",
+            "Bercy", "Château de Vincennes"
+        ]
         var stationLines = [String: Set<String>]()
         var lineStationIDs = [String: Set<String>]()
+        var metroNeighbors = [String: [String: Set<String>]]()
         for edge in network.edges {
             stationLines[edge.a, default: []].insert(edge.line)
             stationLines[edge.b, default: []].insert(edge.line)
             lineStationIDs[edge.line, default: []].insert(edge.a)
             lineStationIDs[edge.line, default: []].insert(edge.b)
+            if AtlasTransport.mode(for: edge.line) == .metro {
+                metroNeighbors[edge.line, default: [:]][edge.a, default: []].insert(edge.b)
+                metroNeighbors[edge.line, default: [:]][edge.b, default: []].insert(edge.a)
+            }
         }
-        let ranked = network.stations.sorted { lhs, rhs in
-            (majors.firstIndex(of: lhs.name) ?? .max, lhs.name, lhs.id) < (majors.firstIndex(of: rhs.name) ?? .max, rhs.name, rhs.id)
+        var terminalIDs = Set<String>()
+        for (_, adjacency) in metroNeighbors {
+            for (stationID, neighbors) in adjacency where neighbors.count == 1 {
+                terminalIDs.insert(stationID)
+            }
         }
-        anchors = ranked.map { LabelAnchor(station: $0, lines: stationLines[$0.id] ?? [], major: majors.contains($0.name)) }
+        let rawAnchors = network.stations.map { station -> LabelAnchor in
+            let allLines = stationLines[station.id] ?? []
+            let metroLineCount = allLines.filter { AtlasTransport.mode(for: $0) == .metro }.count
+            return LabelAnchor(
+                station: station,
+                lines: allLines,
+                major: majors.contains(station.name),
+                interchangeCount: metroLineCount,
+                isTerminal: terminalIDs.contains(station.id)
+            )
+        }
+        anchors = rawAnchors.sorted { lhs, rhs in
+            let leftMajor = majors.firstIndex(of: lhs.station.name) ?? .max
+            let rightMajor = majors.firstIndex(of: rhs.station.name) ?? .max
+            if leftMajor != rightMajor { return leftMajor < rightMajor }
+            if lhs.interchangeCount != rhs.interchangeCount { return lhs.interchangeCount > rhs.interchangeCount }
+            if lhs.isTerminal != rhs.isTerminal { return lhs.isTerminal && !rhs.isTerminal }
+            return (lhs.station.name, lhs.station.id) < (rhs.station.name, rhs.station.id)
+        }
 
         var grouped = Dictionary(grouping: Set(network.edges.map { SegmentKey(line: $0.line, a: $0.a, b: $0.b) }), by: \.line)
         for rail in RegionalRail.bundled.lines {

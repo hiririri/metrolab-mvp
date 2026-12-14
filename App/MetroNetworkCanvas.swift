@@ -54,17 +54,44 @@ struct MetroNetworkCanvas: View {
                 let metroTracks = transport.showsMetro ? geometry.tracks : []
                 let visible = metroTracks.filter { line == nil || line == $0.line }
                 let baseTone = scheme == .dark ? Color(red: 0.24, green: 0.34, blue: 0.35) : Color(red: 0.60, green: 0.66, blue: 0.68)
+                let strokeScale = zoomStrokeScale
+                let colorHint = zoomColorHint
 
                 for track in metroTracks {
                     let path = track.path.applying(shifted(transform, track))
-                    let tone = line == track.line ? (geometry.colors[track.line] ?? baseTone).opacity(0.48) : baseTone.opacity(line == nil ? 1 : 0.26)
-                    context.stroke(path, with: .color(tone), lineWidth: line == track.line ? 2.0 : 1.4)
+                    let isFocused = line == track.line
+                    let trackColor = geometry.colors[track.line] ?? baseTone
+                    let baseWidth: CGFloat = (isFocused ? 2.3 : 1.5) * strokeScale
+                    if current.zoom >= 2.2 && (line == nil || isFocused) {
+                        context.stroke(
+                            path,
+                            with: .color(field.opacity(0.62)),
+                            style: StrokeStyle(lineWidth: baseWidth + 1.8, lineCap: .round, lineJoin: .round)
+                        )
+                    }
+                    let tone: Color
+                    if isFocused {
+                        tone = trackColor.opacity(0.55)
+                    } else if line != nil {
+                        tone = baseTone.opacity(0.24)
+                    } else {
+                        tone = baseTone.opacity(0.95)
+                    }
+                    context.stroke(path, with: .color(tone), style: StrokeStyle(lineWidth: baseWidth, lineCap: .round, lineJoin: .round))
+                    if line == nil && colorHint > 0.01 {
+                        context.stroke(
+                            path,
+                            with: .color(trackColor.opacity(colorHint)),
+                            style: StrokeStyle(lineWidth: baseWidth, lineCap: .round, lineJoin: .round)
+                        )
+                    }
                 }
 
                 for rail in regional {
                     let isFocused = rail.id == line
-                    let neutral = isFocused ? rail.color.opacity(0.48) : baseTone.opacity(line == nil ? 1 : 0.26)
-                    context.stroke(rail.path.applying(transform), with: .color(neutral), lineWidth: isFocused ? 2.0 : 1.4)
+                    let neutral = isFocused ? rail.color.opacity(0.55) : baseTone.opacity(line == nil ? 0.95 : 0.24)
+                    let railWidth: CGFloat = (isFocused ? 2.2 : 1.5) * strokeScale
+                    context.stroke(rail.path.applying(transform), with: .color(neutral), style: StrokeStyle(lineWidth: railWidth, lineCap: .round, lineJoin: .round))
                 }
 
                 for track in visible {
@@ -76,6 +103,7 @@ struct MetroNetworkCanvas: View {
                             count: count,
                             isSelected: track.key == selected,
                             isFocused: track.line == line,
+                            strokeScale: strokeScale,
                             in: context
                         )
                     }
@@ -91,13 +119,15 @@ struct MetroNetworkCanvas: View {
                                 count: count,
                                 isSelected: segment.key == selected,
                                 isFocused: rail.id == line,
+                                strokeScale: strokeScale,
                                 in: context
                             )
                         }
                     }
                 }
 
-                regionalMarkers(in: context, size: canvasSize, transform: transform)
+                metroMarkers(in: context, size: canvasSize, transform: transform, strokeScale: strokeScale)
+                regionalMarkers(in: context, size: canvasSize, transform: transform, strokeScale: strokeScale)
                 labels(in: context, size: canvasSize, transform: transform)
             }
             .background(AtlasStyle.mapBackground)
@@ -423,31 +453,71 @@ struct MetroNetworkCanvas: View {
         )
     }
 
+    private var zoomStrokeScale: CGFloat {
+        CGFloat(min(2.35, pow(max(1.0, Double(current.zoom)), 0.36)))
+    }
+
+    private var zoomColorHint: Double {
+        let ramp = (Double(current.zoom) - 1.5) / 3.5
+        return min(0.32, max(0.0, ramp * 0.32))
+    }
+
     private func shifted(_ transform: CGAffineTransform, _ track: MetroMapGeometry.Track) -> CGAffineTransform {
-        transform.concatenating(CGAffineTransform(translationX: track.offset.dx, y: track.offset.dy))
+        let offsetScale = 1 + (zoomStrokeScale - 1) * 0.75
+        return transform.concatenating(
+            CGAffineTransform(translationX: track.offset.dx * offsetScale, y: track.offset.dy * offsetScale)
+        )
     }
 
     private func drawSegment(_ path: Path, color: Color, count recordedCount: Int, isSelected: Bool,
-                             isFocused: Bool, in context: GraphicsContext) {
+                             isFocused: Bool, strokeScale: CGFloat, in context: GraphicsContext) {
         let count = visitedOnly && recordedCount > 0 ? 2 : recordedCount
-        let width: CGFloat = count == 0 ? 1.8 : (count == 1 ? 2.4 : min(5.2, 2.5 + log2(CGFloat(count)) * 0.45))
+        let baseWidth: CGFloat = count == 0 ? 1.8 : (count == 1 ? 2.4 : min(5.2, 2.5 + log2(CGFloat(count)) * 0.45))
+        let width = baseWidth * strokeScale
+        let dash: [CGFloat] = count == 1 ? [4 * strokeScale, 3 * strokeScale] : []
+
+        if count > 0 && current.zoom >= 1.8 {
+            context.stroke(
+                path,
+                with: .color(field.opacity(0.72)),
+                style: StrokeStyle(lineWidth: width + 2.2, lineCap: .round, lineJoin: .round)
+            )
+        }
         if isSelected {
-            context.stroke(path, with: .color(.white), style: StrokeStyle(lineWidth: width + 4, lineCap: .round, lineJoin: .round))
+            context.stroke(
+                path,
+                with: .color(.white),
+                style: StrokeStyle(lineWidth: width + 4, lineCap: .round, lineJoin: .round)
+            )
         }
         if count >= 5 {
             var glow = context
-            glow.addFilter(.blur(radius: 2.2))
-            glow.stroke(path, with: .color(color.opacity(0.45)), lineWidth: width + 2.5)
+            glow.addFilter(.blur(radius: 2.2 * strokeScale))
+            glow.stroke(path, with: .color(color.opacity(0.45)), lineWidth: width + 2.6 * strokeScale)
         }
         let strength = 1 - 0.5 / sqrt(Double(max(1, count)))
         let base = scheme == .dark ? Color(red: 0.24, green: 0.34, blue: 0.35) : Color(red: 0.60, green: 0.66, blue: 0.68)
         var ink = count > 0 ? color.opacity(strength) : base
         if isFocused && count == 0 { ink = color.opacity(0.55) }
         if scheme == .light && count > 0 {
-            context.stroke(path, with: .color(.black.opacity(0.65)), style: StrokeStyle(lineWidth: width + 0.6, lineCap: .round, lineJoin: .round, dash: count == 1 ? [4, 3] : []))
+            context.stroke(
+                path,
+                with: .color(.black.opacity(0.65)),
+                style: StrokeStyle(lineWidth: width + 0.6, lineCap: .round, lineJoin: .round, dash: dash)
+            )
         }
-        context.stroke(path, with: .color(ink), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round, dash: count == 1 ? [4, 3] : []))
-        if count >= 5 { context.stroke(path, with: .color(.white.opacity(strength)), lineWidth: 0.9) }
+        context.stroke(
+            path,
+            with: .color(ink),
+            style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round, dash: dash)
+        )
+        if count >= 5 {
+            context.stroke(
+                path,
+                with: .color(.white.opacity(strength)),
+                style: StrokeStyle(lineWidth: 0.9 * strokeScale, lineCap: .round, lineJoin: .round)
+            )
+        }
     }
 
     private func isSelectedStation(_ station: RegionalRail.Station, on rail: RegionalRail.Line) -> Bool {
@@ -467,12 +537,62 @@ struct MetroNetworkCanvas: View {
         case .hubsOnly:
             return station.major || rail.terminalIDs.contains(station.id)
         case .auto:
-            if transport == .all && line == nil { return current.zoom >= 2.5 && station.major }
-            return station.major || rail.terminalIDs.contains(station.id) || current.zoom >= (line == nil ? 3 : 1.8)
+            if transport == .all && line == nil { return current.zoom >= 2.6 && station.major }
+            return station.major || rail.terminalIDs.contains(station.id) || current.zoom >= (line == nil ? 3.4 : 2.0)
         }
     }
 
-    private func regionalMarkers(in context: GraphicsContext, size: CGSize, transform: CGAffineTransform) {
+    private func metroMarkers(in context: GraphicsContext, size: CGSize, transform: CGAffineTransform, strokeScale: CGFloat) {
+        guard transport.showsMetro else { return }
+        let visible = CGRect(origin: .zero, size: size).insetBy(dx: -12, dy: -12)
+        var occupied = Set<[Int]>()
+        let cellSize: CGFloat = current.zoom >= 3.2 ? 9 : 13
+
+        for item in catalogue.anchors {
+            let isEndpoint = isSelectedMetroStation(item.station.id)
+            guard line.map(item.lines.contains) != false || isEndpoint,
+                  let anchor = geometry.stations[item.station.id] else { continue }
+
+            let isInterchange = item.interchangeCount >= 2
+            let shouldShowDot: Bool
+            if isEndpoint {
+                shouldShowDot = true
+            } else if isInterchange {
+                shouldShowDot = line != nil || current.zoom >= 1.35 || item.major
+            } else if item.isTerminal {
+                shouldShowDot = line != nil || current.zoom >= 1.75 || item.major
+            } else {
+                shouldShowDot = (line != nil && current.zoom >= 1.25) || current.zoom >= 2.4
+            }
+            guard shouldShowDot else { continue }
+
+            let point = anchor.applying(transform)
+            guard visible.contains(point) else { continue }
+
+            let tile = [Int(floor(point.x / cellSize)), Int(floor(point.y / cellSize))]
+            guard occupied.insert(tile).inserted || isEndpoint else { continue }
+
+            if isEndpoint {
+                let radius: CGFloat = 5.4 * min(1.35, strokeScale)
+                let circle = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2))
+                context.fill(circle, with: .color(AtlasStyle.accent))
+                context.stroke(circle, with: .color(.white), lineWidth: 2)
+            } else if isInterchange || item.major {
+                let radius: CGFloat = (isInterchange ? 3.1 : 2.6) * min(1.45, strokeScale)
+                let circle = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2))
+                context.fill(circle, with: .color(field))
+                context.stroke(circle, with: .color(.white.opacity(0.92)), lineWidth: 1.5 * min(1.3, strokeScale))
+            } else {
+                let radius: CGFloat = (line != nil ? 2.4 : 2.0) * min(1.35, strokeScale)
+                let circle = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2))
+                let dotColor: Color = line.flatMap { geometry.colors[$0] } ?? .white.opacity(0.82)
+                context.fill(circle, with: .color(field))
+                context.stroke(circle, with: .color(dotColor), lineWidth: 1.2 * min(1.3, strokeScale))
+            }
+        }
+    }
+
+    private func regionalMarkers(in context: GraphicsContext, size: CGSize, transform: CGAffineTransform, strokeScale: CGFloat) {
         let visible = CGRect(origin: .zero, size: size)
         var occupied = Set<[Int]>()
         for rail in displayedRail {
@@ -482,66 +602,191 @@ struct MetroNetworkCanvas: View {
                 let selected = isSelectedStation(station, on: rail)
                 let tile = [Int(point.x / 14), Int(point.y / 14)]
                 guard occupied.insert(tile).inserted || selected else { continue }
-                let radius: CGFloat = selected ? 6 : (line == nil ? 2.2 : 3)
+                let radius: CGFloat = selected ? 6 : (line == nil ? 2.2 : 3) * min(1.4, strokeScale)
                 let circle = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius,
                                                    width: radius * 2, height: radius * 2))
                 context.fill(circle, with: .color(selected ? AtlasStyle.accent : field))
                 context.stroke(circle, with: .color(selected ? .white : .white.opacity(line == nil ? 0.62 : 0.9)),
-                               lineWidth: selected ? 2 : 1)
+                               lineWidth: selected ? 2 : 1.1)
             }
         }
     }
 
+    private struct LabelCandidate {
+        let name: String
+        let normalizedName: String
+        let point: CGPoint
+        let priority: Int
+        let rank: Int
+        let emphasized: Bool
+    }
+
+    private func normalizeStationName(_ name: String) -> String {
+        name.replacingOccurrences(of: "’", with: "'")
+            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private func labels(in context: GraphicsContext, size: CGSize, transform: CGAffineTransform) {
         let visible = CGRect(origin: .zero, size: size)
-        var occupied = [CGRect]()
-        var names = Set<String>()
+        let insets = viewportInsets(for: size)
+        let safeTop = min(insets.top * 0.72, max(0, size.height - 120))
+        let safeBottom = min(insets.bottom * 0.78, max(0, size.height - safeTop - 80))
+        let safeRect = CGRect(
+            x: 8,
+            y: safeTop,
+            width: max(0, size.width - 16),
+            height: max(0, size.height - safeTop - safeBottom)
+        )
 
-        let metroLabels: [(String, CGPoint, Bool, Bool)] = transport.showsMetro ? catalogue.anchors.compactMap { item in
-            let isEndpoint = isSelectedMetroStation(item.station.id)
-            guard line.map(item.lines.contains) != false || isEndpoint,
-                  let anchor = geometry.stations[item.station.id] else { return nil }
-            if !isEndpoint {
-                switch labelDensity {
-                case .hidden: return nil
-                case .hubsOnly: guard item.major else { return nil }
-                case .auto: guard current.zoom >= 1.8 || item.major || (line != nil && current.zoom >= 1.25) else { return nil }
+        var candidates = [LabelCandidate]()
+
+        if transport.showsMetro {
+            let interchangeZoom: CGFloat = line == nil ? 2.1 : 1.15
+            let regularZoom: CGFloat = line == nil ? 3.4 : 1.85
+
+            for (index, item) in catalogue.anchors.enumerated() {
+                let isEndpoint = isSelectedMetroStation(item.station.id)
+                guard line.map(item.lines.contains) != false || isEndpoint,
+                      let anchor = geometry.stations[item.station.id] else { continue }
+
+                let priority: Int
+                if isEndpoint {
+                    priority = 0
+                } else {
+                    switch labelDensity {
+                    case .hidden:
+                        continue
+                    case .hubsOnly:
+                        guard item.major else { continue }
+                        priority = 1
+                    case .auto:
+                        if item.major {
+                            priority = 1
+                        } else if (item.interchangeCount >= 2 || item.isTerminal) && current.zoom >= interchangeZoom {
+                            priority = 2
+                        } else if current.zoom >= regularZoom {
+                            priority = 3
+                        } else {
+                            continue
+                        }
+                    }
                 }
-            }
-            return (item.station.name, anchor, true, isEndpoint)
-        } : []
 
-        let railLabels: [(String, CGPoint, Bool, Bool)] = displayedRail.flatMap { rail in
-            rail.stations.filter { shows($0, on: rail) }.map {
-                ($0.name, $0.anchor, false, isSelectedStation($0, on: rail))
+                let point = anchor.applying(transform)
+                guard visible.contains(point) else { continue }
+                candidates.append(
+                    LabelCandidate(
+                        name: item.station.name,
+                        normalizedName: normalizeStationName(item.station.name),
+                        point: point,
+                        priority: priority,
+                        rank: index,
+                        emphasized: isEndpoint || priority == 1
+                    )
+                )
             }
         }
 
-        let prioritized = (metroLabels + railLabels).filter(\.3)
-        let standard = (metroLabels + railLabels).filter { !$0.3 }
+        var railRank = 10_000
+        for rail in displayedRail {
+            for station in rail.stations where shows(station, on: rail) {
+                let isEndpoint = isSelectedStation(station, on: rail)
+                let point = station.anchor.applying(transform)
+                guard visible.contains(point) else { continue }
+                let priority: Int
+                if isEndpoint {
+                    priority = 0
+                } else if station.major {
+                    priority = 1
+                } else if rail.terminalIDs.contains(station.id) {
+                    priority = 2
+                } else {
+                    priority = 3
+                }
+                candidates.append(
+                    LabelCandidate(
+                        name: station.name,
+                        normalizedName: normalizeStationName(station.name),
+                        point: point,
+                        priority: priority,
+                        rank: railRank,
+                        emphasized: isEndpoint || station.major
+                    )
+                )
+                railRank += 1
+            }
+        }
 
-        for (name, anchor, drawsMetroMarker, isEndpoint) in prioritized + standard where !names.contains(name) {
-            let point = anchor.applying(transform)
-            guard visible.contains(point) else { continue }
+        candidates.sort { lhs, rhs in
+            if lhs.priority != rhs.priority { return lhs.priority < rhs.priority }
+            if lhs.rank != rhs.rank { return lhs.rank < rhs.rank }
+            return lhs.name < rhs.name
+        }
+
+        let protectedDots: [CGRect] = candidates
+            .filter { $0.priority <= 2 }
+            .map { CGRect(x: $0.point.x - 4.5, y: $0.point.y - 4.5, width: 9, height: 9) }
+
+        var occupied = [CGRect]()
+        var placedNames = Set<String>()
+        let baseFontSize: CGFloat = current.zoom >= 3.0 ? 11.5 : 10.5
+        let dotGap: CGFloat = max(6.5, 5.2 * min(1.45, zoomStrokeScale))
+
+        for candidate in candidates where !placedNames.contains(candidate.normalizedName) {
+            let isEndpoint = candidate.priority == 0
+            let fontSize = candidate.emphasized ? baseFontSize + 0.5 : baseFontSize
+            let weight: Font.Weight = isEndpoint ? .bold : (candidate.priority <= 2 ? .semibold : .medium)
+            let foreground: Color = isEndpoint ? AtlasStyle.accent : (candidate.priority <= 1 ? .white : .white.opacity(0.92))
+
             let text = context.resolve(
-                Text(verbatim: name)
-                    .font(.caption2.weight(isEndpoint ? .bold : .medium))
-                    .foregroundStyle(isEndpoint ? AtlasStyle.accent : .primary)
+                Text(verbatim: candidate.name)
+                    .font(.system(size: fontSize, weight: weight))
+                    .foregroundStyle(foreground)
             )
             let extent = text.measure(in: size)
-            let x = point.x + 6 + extent.width < size.width ? point.x + 6 : point.x - 6 - extent.width
-            let rect = CGRect(origin: CGPoint(x: x, y: point.y - extent.height / 2), size: extent)
-            guard visible.contains(rect), !occupied.contains(where: { $0.intersects(rect) }) else { continue }
-            occupied.append(rect.insetBy(dx: -3, dy: -2))
-            names.insert(name)
-            if drawsMetroMarker {
-                let r: CGFloat = isEndpoint ? 4 : 2.2
-                context.fill(
-                    Path(ellipseIn: CGRect(x: point.x - r, y: point.y - r, width: r * 2, height: r * 2)),
-                    with: .color(isEndpoint ? AtlasStyle.accent : .primary)
-                )
+            let w = extent.width
+            let h = extent.height
+            let p = candidate.point
+
+            let positions: [CGPoint] = [
+                CGPoint(x: p.x + dotGap, y: p.y - h / 2),
+                CGPoint(x: p.x - dotGap - w, y: p.y - h / 2),
+                CGPoint(x: p.x + dotGap * 0.75, y: p.y - h - dotGap * 0.55),
+                CGPoint(x: p.x + dotGap * 0.75, y: p.y + dotGap * 0.55),
+                CGPoint(x: p.x - w / 2, y: p.y - h - dotGap),
+                CGPoint(x: p.x - w / 2, y: p.y + dotGap),
+            ]
+
+            let boundsRect = isEndpoint ? visible.insetBy(dx: 6, dy: 6) : safeRect
+            var chosenRect: CGRect?
+
+            for origin in positions {
+                let textRect = CGRect(origin: origin, size: extent)
+                let pillRect = textRect.insetBy(dx: -5, dy: -2)
+                guard boundsRect.contains(pillRect) else { continue }
+                if occupied.contains(where: { $0.intersects(pillRect) }) { continue }
+                let hitsOtherDot = protectedDots.contains { dot in
+                    let dist = hypot(dot.midX - p.x, dot.midY - p.y)
+                    return dist > 3 && dot.intersects(pillRect)
+                }
+                if !isEndpoint && hitsOtherDot { continue }
+                chosenRect = textRect
+                break
             }
-            context.fill(Path(roundedRect: rect.insetBy(dx: -2, dy: -1), cornerRadius: 3), with: .color(field.opacity(0.88)))
+
+            guard let rect = chosenRect else { continue }
+            let pillRect = rect.insetBy(dx: -5, dy: -2)
+            occupied.append(pillRect.insetBy(dx: -6, dy: -5))
+            placedNames.insert(candidate.normalizedName)
+
+            let pillPath = Path(roundedRect: pillRect, cornerRadius: 5)
+            context.fill(pillPath, with: .color(field.opacity(0.9)))
+            context.stroke(
+                pillPath,
+                with: .color(isEndpoint ? AtlasStyle.accent.opacity(0.6) : Color.white.opacity(0.14)),
+                lineWidth: isEndpoint ? 1 : 0.6
+            )
             context.draw(text, in: rect)
         }
     }
