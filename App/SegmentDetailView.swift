@@ -10,119 +10,643 @@ final class SegmentCatalogue: ObservableObject {
     let anchors: [LabelAnchor]
     let names: [String: String]
     let byLine: [String: [SegmentKey]]
+    let stationsByLine: [String: [Station]]
     let lines: [String]
 
     init(network: Network) {
-        let names = Dictionary(uniqueKeysWithValues: network.stations.map { ($0.id, $0.name) })
+        let stationMap = Dictionary(uniqueKeysWithValues: network.stations.map { ($0.id, $0) })
+        let names = stationMap.mapValues(\.name)
         self.names = names
         let majors = ["Châtelet", "Gare de Lyon", "Nation", "Saint-Denis Pleyel", "Aéroport d’Orly",
                       "Aéroport d'Orly", "La Défense", "Bastille", "Château de Vincennes", "Bercy"]
         var stationLines = [String: Set<String>]()
+        var lineStationIDs = [String: Set<String>]()
         for edge in network.edges {
             stationLines[edge.a, default: []].insert(edge.line)
             stationLines[edge.b, default: []].insert(edge.line)
+            lineStationIDs[edge.line, default: []].insert(edge.a)
+            lineStationIDs[edge.line, default: []].insert(edge.b)
         }
         let ranked = network.stations.sorted { lhs, rhs in
             (majors.firstIndex(of: lhs.name) ?? .max, lhs.name, lhs.id) < (majors.firstIndex(of: rhs.name) ?? .max, rhs.name, rhs.id)
         }
         anchors = ranked.map { LabelAnchor(station: $0, lines: stationLines[$0.id] ?? [], major: majors.contains($0.name)) }
-        let keys = Set(network.edges.map { SegmentKey(line: $0.line, a: $0.a, b: $0.b) })
-        byLine = Dictionary(grouping: keys, by: \.line).mapValues { keys in
+
+        var grouped = Dictionary(grouping: Set(network.edges.map { SegmentKey(line: $0.line, a: $0.a, b: $0.b) }), by: \.line)
+        for rail in RegionalRail.bundled.lines {
+            let existing = Set(grouped[rail.id] ?? [])
+            let combined = existing.union(rail.segments.map(\.key))
+            if !combined.isEmpty {
+                grouped[rail.id] = Array(combined)
+            }
+        }
+        byLine = grouped.mapValues { keys in
             keys.sorted { (names[$0.a] ?? $0.a, names[$0.b] ?? $0.b) < (names[$1.a] ?? $1.a, names[$1.b] ?? $1.b) }
+        }
+        stationsByLine = lineStationIDs.mapValues { ids in
+            ids.compactMap { stationMap[$0] }
+                .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         }
         lines = byLine.keys.sorted(by: MetroMapGeometry.lineOrder)
     }
 
+    func stationName(_ id: String) -> String {
+        names[id] ?? id
+    }
+
     func title(_ key: SegmentKey) -> String {
-        "\(names[key.a] ?? key.a) ↔ \(names[key.b] ?? key.b)"
+        "\(stationName(key.a)) ↔ \(stationName(key.b))"
+    }
+
+    func segments(for line: String) -> [SegmentKey] {
+        byLine[line] ?? []
+    }
+
+    func endpoints(_ candidate: Candidate) -> String {
+        guard let first = candidate.stops.first, let last = candidate.stops.last else {
+            return "未知站点"
+        }
+        return "\(stationName(first)) → \(stationName(last))"
+    }
+
+    func itinerary(_ candidate: Candidate) -> String {
+        guard let first = candidate.lines.first else { return "未知线路" }
+        var result = [AtlasStyle.displayName(for: first)]
+        for index in candidate.lines.indices.dropFirst()
+        where candidate.lines[index] != candidate.lines[index - 1] && candidate.stops.indices.contains(index) {
+            result += ["\(stationName(candidate.stops[index])) 换乘", AtlasStyle.displayName(for: candidate.lines[index])]
+        }
+        return result.joined(separator: " · ")
+    }
+
+    func matchingRides(for key: SegmentKey, in entries: [RideEntry], period: RidePeriod, now: Date) -> [RideEntry] {
+        var seen = Set<UUID>()
+        var matches = [RideEntry]()
+        for entry in entries.reversed() where seen.insert(entry.id).inserted {
+            guard period.includes(entry.ride.end.date, now: now),
+                  let index = entry.selectedIndex,
+                  entry.ride.candidates.indices.contains(index),
+                  entry.userConfirmed || (entry.ride.confirmed && index == 0) else { continue }
+            let candidate = entry.ride.candidates[index]
+            guard candidate.stops.count == candidate.lines.count + 1 else { continue }
+            let traverses = candidate.lines.enumerated().contains { idx, line in
+                SegmentKey(line: line, a: candidate.stops[idx], b: candidate.stops[idx + 1]) == key
+            }
+            if traverses {
+                matches.append(entry)
+            }
+        }
+        return matches.sorted { $0.ride.end.date > $1.ride.end.date }
     }
 }
 
 struct SegmentDetailView: View {
     let key: SegmentKey
-    let catalogue: SegmentCatalogue
-    let count: Int?
-    let period: RidePeriod
+    @ObservedObject var model: Recorder
+    @ObservedObject var catalogue: SegmentCatalogue
+    @ObservedObject var router: AtlasRouter
+    var inSheet: Bool = false
+    var onOpenLineDetail: ((String) -> Void)? = nil
+    var onOpenRide: ((UUID) -> Void)? = nil
 
     var body: some View {
-        let mode = AtlasTransport.mode(for: key.line)
-        let color = RegionalRail.bundled.line(for: key.line)?.color ?? MetroMapGeometry.bundled.colors[key.line] ?? AtlasStyle.accent
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(alignment: .center) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(mode == .metro ? "巴黎地铁" : mode.rawValue).foregroundStyle(AtlasStyle.muted)
-                            .font(.caption.weight(.semibold))
-                        Text(key.line).font(.system(.largeTitle, design: .monospaced).weight(.medium))
-                            .foregroundStyle(color)
-                            .accessibilityLabel(mode == .metro ? "\(key.line) 号线" : key.line)
+        TimelineView(.everyMinute) { tick in
+            let now = tick.date
+            let counts = SegmentStatistics.counts(entries: model.entries, network: model.network, period: router.period, now: now)
+            let directed = SegmentStatistics.directedCounts(entries: model.entries, network: model.network, period: router.period, now: now)
+            let total = counts[key, default: 0]
+            let forward = directed[DirectedSegmentKey(line: key.line, a: key.a, b: key.b), default: 0]
+            let backward = directed[DirectedSegmentKey(line: key.line, a: key.b, b: key.a), default: 0]
+            let related = catalogue.matchingRides(for: key, in: model.entries, period: router.period, now: now)
+            let color = AtlasStyle.color(for: key.line)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    heroCard(color: color, total: total)
+
+                    if total > 0 {
+                        directionCard(color: color, forward: forward, backward: backward)
                     }
-                    Spacer()
-                    if mode == .metro {
-                        AtlasTrainPortrait(line: key.line, color: color).frame(height: 76)
-                    } else if let fleet = RegionalFleet.lines[key.line] {
-                        RegionalTrainPortrait(line: key.line, color: color, cab: fleet.cab).frame(height: 76)
+
+                    actionRow
+
+                    relatedRidesSection(related)
+                }
+                .padding(18)
+            }
+            .background(AtlasStyle.background.ignoresSafeArea())
+            .navigationTitle("区间详情")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private func heroCard(color: Color, total: Int) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(AtlasStyle.modeTitle(for: key.line))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AtlasStyle.muted)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(key.line)
+                            .font(.system(.largeTitle, design: .monospaced).weight(.semibold))
+                            .foregroundStyle(color)
+                            .accessibilityLabel(AtlasStyle.displayName(for: key.line))
+                        if let modelName = AtlasStyle.modelName(for: key.line) {
+                            Text(modelName)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(AtlasStyle.muted)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Color.white.opacity(0.08), in: Capsule())
+                        }
                     }
                 }
-                Text(catalogue.title(key))
-                    .font(.title2.weight(.semibold))
-                Capsule().fill(color).frame(height: 2).accessibilityHidden(true)
-                if let count {
-                    LabeledContent(period.mapTitle) {
-                        Text("\(count) 次").font(.title2.weight(.medium)).monospacedDigit()
+                Spacer()
+                AtlasTrainIcon(line: key.line, color: color)
+                    .frame(height: 74)
+            }
+
+            Text(catalogue.title(key))
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(.white)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Capsule()
+                .fill(color)
+                .frame(height: 2.5)
+                .accessibilityHidden(true)
+
+            HStack {
+                Menu {
+                    Picker("时间范围", selection: $router.period) {
+                        Text(RidePeriod.week.mapTitle).tag(RidePeriod.week)
+                        Text(RidePeriod.month.mapTitle).tag(RidePeriod.month)
+                        Text(RidePeriod.all.mapTitle).tag(RidePeriod.all)
                     }
+                } label: {
+                    Label(router.period.mapTitle, systemImage: "calendar")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(AtlasStyle.muted)
+                }
+
+                Spacer()
+
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(total, format: .number)
+                        .font(.system(.title, design: .monospaced).weight(.semibold))
+                        .foregroundStyle(total > 0 ? AtlasStyle.accent : .white)
+                    Text("次")
+                        .font(.subheadline)
+                        .foregroundStyle(AtlasStyle.muted)
                 }
             }
-            .padding(22)
-            .atlasGlass(radius: 28)
-            .padding(16)
         }
-        .background(AtlasStyle.background.ignoresSafeArea())
-        .navigationTitle("区间详情")
-        .navigationBarTitleDisplayMode(.inline)
+        .padding(20)
+        .atlasGlass(radius: 26)
+    }
+
+    private func directionCard(color: Color, forward: Int, backward: Int) -> some View {
+        let sum = max(1, forward + backward)
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("分方向统计")
+                .font(.system(.caption, design: .monospaced, weight: .semibold))
+                .tracking(1)
+                .foregroundStyle(AtlasStyle.muted)
+                .accessibilityAddTraits(.isHeader)
+
+            directionRow(
+                from: catalogue.stationName(key.a),
+                to: catalogue.stationName(key.b),
+                count: forward,
+                ratio: CGFloat(forward) / CGFloat(sum),
+                color: color
+            )
+            directionRow(
+                from: catalogue.stationName(key.b),
+                to: catalogue.stationName(key.a),
+                count: backward,
+                ratio: CGFloat(backward) / CGFloat(sum),
+                color: color.opacity(0.75)
+            )
+        }
+        .padding(16)
+        .atlasCard(radius: 20)
+    }
+
+    private func directionRow(from: String, to: String, count: Int, ratio: CGFloat, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("\(from) → \(to)")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Text("\(count) 次")
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(count > 0 ? AtlasStyle.accent : AtlasStyle.muted)
+            }
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.08))
+                    Capsule().fill(color)
+                        .frame(width: count > 0 ? max(8, proxy.size.width * ratio) : 0)
+                }
+            }
+            .frame(height: 6)
+        }
+    }
+
+    private var actionRow: some View {
+        HStack(spacing: 10) {
+            if let onOpenLineDetail {
+                Button {
+                    onOpenLineDetail(key.line)
+                } label: {
+                    Label("线路详情", systemImage: "tram")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(.white)
+                        .atlasCard(radius: 14)
+                }
+                .buttonStyle(.plain)
+            } else {
+                NavigationLink(value: AtlasDestination.lineDetail(key.line)) {
+                    Label("线路详情", systemImage: "tram")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(.white)
+                        .atlasCard(radius: 14)
+                }
+                .buttonStyle(.plain)
+            }
+
+            if !inSheet {
+                Button {
+                    router.openLineOnMap(key.line, segment: key)
+                } label: {
+                    Label("在地图查看", systemImage: "map")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(AtlasStyle.canvas)
+                        .background(AtlasStyle.accent, in: RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func relatedRidesSection(_ rides: [RideEntry]) -> some View {
+        let displayed = Array(rides.prefix(10))
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("经过此区间的行程")
+                .font(.system(.caption, design: .monospaced, weight: .semibold))
+                .tracking(1)
+                .foregroundStyle(AtlasStyle.muted)
+                .accessibilityAddTraits(.isHeader)
+
+            if displayed.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("此时间段尚未经过该区间")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.white)
+                    Text("乘车点亮后，相关行程记录会展示在这里。")
+                        .font(.caption)
+                        .foregroundStyle(AtlasStyle.muted)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+                .atlasCard(radius: 16)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(displayed) { entry in
+                        let candidate = entry.selectedIndex.flatMap {
+                            entry.ride.candidates.indices.contains($0) ? entry.ride.candidates[$0] : nil
+                        } ?? entry.ride.candidates.first
+                        if let onOpenRide {
+                            Button {
+                                onOpenRide(entry.id)
+                            } label: {
+                                relatedRideRow(entry, candidate: candidate)
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            NavigationLink(value: AtlasDestination.ride(entry.id)) {
+                                relatedRideRow(entry, candidate: candidate)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        if entry.id != displayed.last?.id {
+                            Divider().overlay(AtlasStyle.border)
+                        }
+                    }
+                }
+                .atlasCard(radius: 18)
+            }
+        }
+    }
+
+    private func relatedRideRow(_ entry: RideEntry, candidate: Candidate?) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(candidate.map(catalogue.endpoints) ?? "已记录行程")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Text("\(entry.ride.end.date.formatted(Date.FormatStyle().month(.defaultDigits).day(.defaultDigits).hour().minute().paris)) · \(AtlasTime.durationText(entry.ride.end.date.timeIntervalSince(entry.ride.start.date)))")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(AtlasStyle.muted)
+            }
+            Spacer()
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(AtlasStyle.muted)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(minHeight: 52)
+        .contentShape(Rectangle())
     }
 }
 
 struct SegmentListView: View {
-    let catalogue: SegmentCatalogue
-    let lines: [String]
-    let counts: [SegmentKey: Int]
-    let period: RidePeriod
-    @Binding var highlighted: SegmentKey?
-    var regional: [RegionalRail.Line] = []
+    @ObservedObject var model: Recorder
+    @ObservedObject var catalogue: SegmentCatalogue
+    @ObservedObject var router: AtlasRouter
+    let transport: AtlasTransport
+    let initialLine: String?
+
+    private struct SegmentSection: Identifiable {
+        let line: String
+        let segments: [SegmentKey]
+        var id: String { line }
+    }
+
+    private enum VisitFilter: String, CaseIterable {
+        case all = "全部"
+        case visited = "已点亮"
+        case unvisited = "未乘坐"
+    }
+
+    private enum SortOrder: String, CaseIterable {
+        case byLine = "按线路"
+        case byCount = "按次数"
+    }
+
+    @State private var query = ""
+    @State private var filter: VisitFilter = .all
+    @State private var sortOrder: SortOrder = .byLine
+
+    private var targetLines: [String] {
+        if let initialLine { return [initialLine] }
+        let metro = transport.showsMetro ? MetroMapGeometry.bundled.lines : []
+        let regional = RegionalRail.bundled.lines
+            .filter { transport.includes($0.id) }
+            .map(\.id)
+        return metro + regional
+    }
 
     var body: some View {
-        List {
-            ForEach(lines, id: \.self) { line in
-                Section("\(line) 号线") {
-                    ForEach(catalogue.byLine[line] ?? [], id: \.self) { key in
-                        NavigationLink {
-                            SegmentDetailView(key: key, catalogue: catalogue, count: counts[key, default: 0], period: period)
-                                .onAppear { highlighted = key }
-                                .onDisappear { highlighted = nil }
-                        } label: {
-                            LabeledContent(catalogue.title(key)) { Text("\(counts[key, default: 0]) 次") }
+        TimelineView(.everyMinute) { tick in
+            let counts = SegmentStatistics.counts(entries: model.entries, network: model.network, period: router.period, now: tick.date)
+            let allLineSegments = targetLines.map { line in
+                SegmentSection(line: line, segments: catalogue.segments(for: line))
+            }
+            let totalSegments = allLineSegments.reduce(0) { $0 + $1.segments.count }
+            let litSegments = allLineSegments.reduce(0) { partial, item in
+                partial + item.segments.filter { counts[$0, default: 0] > 0 }.count
+            }
+            let filteredSections = buildSections(from: allLineSegments, counts: counts)
+
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    progressHeader(lit: litSegments, total: totalSegments)
+                    filterControls
+
+                    if sortOrder == .byCount {
+                        let flat = filteredSections.flatMap(\.segments).sorted { lhs, rhs in
+                            let lCount = counts[lhs, default: 0]
+                            let rCount = counts[rhs, default: 0]
+                            if lCount != rCount { return lCount > rCount }
+                            return (lhs.line, catalogue.title(lhs)) < (rhs.line, catalogue.title(rhs))
+                        }
+                        if !flat.isEmpty {
+                            VStack(spacing: 0) {
+                                ForEach(flat, id: \.self) { key in
+                                    segmentRow(key, count: counts[key, default: 0], showLineBadge: true)
+                                    if key != flat.last {
+                                        Divider().overlay(AtlasStyle.border)
+                                    }
+                                }
+                            }
+                            .atlasCard(radius: 18)
+                        }
+                    } else {
+                        ForEach(filteredSections) { section in
+                            sectionView(line: section.line, segments: section.segments, counts: counts)
                         }
                     }
                 }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 14)
             }
-            ForEach(regional) { line in
-                Section(line.id) {
-                    ForEach(line.segments, id: \.key) { segment in
-                        NavigationLink {
-                            SegmentDetailView(key: segment.key, catalogue: catalogue, count: counts[segment.key, default: 0], period: period)
-                                .onAppear { highlighted = segment.key }
-                                .onDisappear { highlighted = nil }
-                        } label: {
-                            LabeledContent(catalogue.title(segment.key)) { Text("\(counts[segment.key, default: 0]) 次") }
+            .background(AtlasStyle.background.ignoresSafeArea())
+            .navigationTitle(initialLine.map { "\(AtlasStyle.displayName(for: $0))区间" } ?? "区间列表")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $query, prompt: "搜索站名或线路")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("时间范围", selection: $router.period) {
+                            Text(RidePeriod.week.mapTitle).tag(RidePeriod.week)
+                            Text(RidePeriod.month.mapTitle).tag(RidePeriod.month)
+                            Text(RidePeriod.all.mapTitle).tag(RidePeriod.all)
+                        }
+                    } label: {
+                        Label(router.period.mapTitle, systemImage: "calendar")
+                    }
+                }
+            }
+            .overlay {
+                if filteredSections.isEmpty {
+                    if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        ContentUnavailableView.search
+                    } else if totalSegments == 0 {
+                        ContentUnavailableView("暂无区间数据", systemImage: "tram")
+                    } else {
+                        ContentUnavailableView {
+                            Label("暂无符合筛选条件的区间", systemImage: "line.3.horizontal.decrease.circle")
+                        } description: {
+                            Text("可切换筛选条件或时间范围查看。")
+                        } actions: {
+                            Button("显示全部区间") {
+                                filter = .all
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(AtlasStyle.accent)
+                            .foregroundStyle(AtlasStyle.canvas)
                         }
                     }
                 }
             }
         }
-        .navigationTitle("区间列表")
-        .overlay {
-            if lines.isEmpty && regional.isEmpty { ContentUnavailableView("暂无区间数据", systemImage: "tram") }
+    }
+
+    private func buildSections(from raw: [SegmentSection], counts: [SegmentKey: Int]) -> [SegmentSection] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+        return raw.compactMap { item in
+            let lineMatches = !needle.isEmpty && AtlasStyle.displayName(for: item.line)
+                .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+                .contains(needle)
+            let filtered = item.segments.filter { key in
+                let count = counts[key, default: 0]
+                switch filter {
+                case .all: break
+                case .visited: guard count > 0 else { return false }
+                case .unvisited: guard count == 0 else { return false }
+                }
+                if needle.isEmpty || lineMatches { return true }
+                let title = catalogue.title(key).folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+                return title.contains(needle)
+            }
+            return filtered.isEmpty ? nil : SegmentSection(line: item.line, segments: filtered)
         }
+    }
+
+    private func progressHeader(lit: Int, total: Int) -> some View {
+        let ratio = total > 0 ? Double(lit) / Double(total) : 0
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("已点亮 \(lit) / \(total) 个区间")
+                    .font(.headline.monospacedDigit())
+                    .foregroundStyle(.white)
+                Spacer()
+                Text(ratio, format: .percent.precision(.fractionLength(0)))
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(AtlasStyle.accent)
+            }
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.1))
+                    Capsule().fill(AtlasStyle.accent)
+                        .frame(width: ratio > 0 ? max(8, proxy.size.width * CGFloat(ratio)) : 0)
+                }
+            }
+            .frame(height: 6)
+            Text("时间范围：\(router.period.mapTitle)")
+                .font(.caption)
+                .foregroundStyle(AtlasStyle.muted)
+        }
+        .padding(16)
+        .atlasCard(radius: 18)
+    }
+
+    private var filterControls: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                ForEach(VisitFilter.allCases, id: \.self) { option in
+                    let selected = filter == option
+                    Button {
+                        filter = option
+                    } label: {
+                        Text(option.rawValue)
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 34)
+                            .foregroundStyle(selected ? AtlasStyle.canvas : .white)
+                            .background(selected ? AtlasStyle.accent : AtlasStyle.surface.opacity(0.9), in: Capsule())
+                            .overlay {
+                                if !selected {
+                                    Capsule().strokeBorder(AtlasStyle.border, lineWidth: 1)
+                                }
+                            }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            Spacer(minLength: 4)
+            Menu {
+                Picker("排序方式", selection: $sortOrder) {
+                    ForEach(SortOrder.allCases, id: \.self) { order in
+                        Text(order.rawValue).tag(order)
+                    }
+                }
+            } label: {
+                Label(sortOrder.rawValue, systemImage: "arrow.up.arrow.down")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 11)
+                    .frame(minHeight: 34)
+                    .atlasCard(radius: 17)
+            }
+        }
+    }
+
+    private func sectionView(line: String, segments: [SegmentKey], counts: [SegmentKey: Int]) -> some View {
+        let color = AtlasStyle.color(for: line)
+        let total = catalogue.segments(for: line).count
+        let lit = catalogue.segments(for: line).filter { counts[$0, default: 0] > 0 }.count
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                AtlasLineBadge(line: line, color: color)
+                Text(AtlasStyle.displayName(for: line))
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                if let modelName = AtlasStyle.modelName(for: line) {
+                    Text(modelName)
+                        .font(.caption)
+                        .foregroundStyle(AtlasStyle.muted)
+                }
+                Spacer()
+                Text("\(lit) / \(total)")
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(lit > 0 ? AtlasStyle.accent : AtlasStyle.muted)
+            }
+            .padding(.top, 6)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+
+            VStack(spacing: 0) {
+                ForEach(segments, id: \.self) { key in
+                    segmentRow(key, count: counts[key, default: 0], showLineBadge: false)
+                    if key != segments.last {
+                        Divider().overlay(AtlasStyle.border)
+                    }
+                }
+            }
+            .atlasCard(radius: 18)
+        }
+    }
+
+    private func segmentRow(_ key: SegmentKey, count: Int, showLineBadge: Bool) -> some View {
+        let color = AtlasStyle.color(for: key.line)
+        return NavigationLink(value: AtlasDestination.segmentDetail(key)) {
+            HStack(spacing: 10) {
+                if showLineBadge {
+                    AtlasLineBadge(line: key.line, color: color)
+                } else {
+                    Circle()
+                        .fill(count > 0 ? color : Color.white.opacity(0.18))
+                        .frame(width: 8, height: 8)
+                }
+                Text(catalogue.title(key))
+                    .font(.subheadline.weight(count > 0 ? .medium : .regular))
+                    .foregroundStyle(count > 0 ? .white : AtlasStyle.muted)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 8)
+                Text("\(count) 次")
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(count > 0 ? AtlasStyle.accent : AtlasStyle.muted)
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(AtlasStyle.muted.opacity(0.75))
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }

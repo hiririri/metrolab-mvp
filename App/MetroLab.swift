@@ -253,8 +253,20 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         try JSONEncoder().encode(rides).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
+    var locationAuthorizationStatus: CLAuthorizationStatus { auth.authorizationStatus }
+    var isFullLocationAccuracy: Bool { auth.accuracyAuthorization == .fullAccuracy }
+    var motionAuthorizationStatus: CMAuthorizationStatus { CMMotionActivityManager.authorizationStatus() }
+    var isMotionAvailable: Bool { CMMotionActivityManager.isActivityAvailable() }
+    var pendingCount: Int { entries.filter { $0.selectedIndex == nil }.count }
+
     func recordRegionalRide(line: String, from startID: String, to endID: String, arrival: Date) -> Bool {
-        guard AtlasTransport.mode(for: line) != .metro, let ledger,
+        guard AtlasTransport.mode(for: line) != .metro else { return false }
+        return recordManualRide(line: line, from: startID, to: endID, arrival: arrival)
+    }
+
+    @discardableResult
+    func recordManualRide(line: String, from startID: String, to endID: String, arrival: Date) -> Bool {
+        guard let ledger,
               let route = network.directRide(line: line, from: startID, to: endID, arrival: arrival) else { return false }
         do {
             try ledger.upsert(RideEntry(ride: route, selectedIndex: 0, userConfirmed: true))
@@ -265,6 +277,11 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
             storageError = error.localizedDescription
             return false
         }
+    }
+
+    @discardableResult
+    func confirmDefault(_ id: UUID) -> Bool {
+        confirm(id, candidate: 0)
     }
 
     @discardableResult

@@ -4,6 +4,13 @@ enum AtlasStyle {
     static let canvas = Color(red: 11/255, green: 20/255, blue: 26/255)
     static let accent = Color(red: 197/255, green: 244/255, blue: 221/255)
     static let muted = Color(red: 155/255, green: 176/255, blue: 176/255)
+    static let surface = Color(red: 22/255, green: 37/255, blue: 44/255)
+    static let surfaceElevated = Color(red: 30/255, green: 50/255, blue: 58/255)
+    static let border = Color.white.opacity(0.14)
+    static let warning = Color(red: 248/255, green: 196/255, blue: 92/255)
+    static let danger = Color(red: 242/255, green: 112/255, blue: 108/255)
+    static let ticketPaper = Color(red: 241/255, green: 228/255, blue: 206/255)
+
     static let background = LinearGradient(
         colors: [Color(red: 25/255, green: 43/255, blue: 50/255), canvas],
         startPoint: .topLeading, endPoint: .bottomTrailing
@@ -22,6 +29,84 @@ enum AtlasStyle {
                          "4": "MP 14", "5": "MF 01", "6": "MP 89", "7": "MF 77",
                          "7bis": "MF 88", "8": "MF 77", "9": "MF 01", "10": "MF 19",
                          "11": "MP 14", "12": "MF 67", "13": "MF 77", "14": "MP 14"]
+
+    static func color(for line: String) -> Color {
+        if let regional = RegionalRail.bundled.line(for: line) {
+            return regional.color
+        }
+        if let metro = MetroMapGeometry.bundled.colors[line] {
+            return metro
+        }
+        if let hexString = lineColors[line], let hex = Int(hexString, radix: 16) {
+            return Color(red: Double(hex >> 16 & 255) / 255,
+                         green: Double(hex >> 8 & 255) / 255,
+                         blue: Double(hex & 255) / 255)
+        }
+        return accent
+    }
+
+    static func displayName(for line: String) -> String {
+        AtlasTransport.mode(for: line) == .metro ? "\(line) 号线" : line
+    }
+
+    static func modelName(for line: String) -> String? {
+        RegionalFleet.lines[line]?.model ?? models[line]
+    }
+
+    static func modeTitle(for line: String) -> String {
+        switch AtlasTransport.mode(for: line) {
+        case .metro: "巴黎地铁"
+        case .rer: "RER 快铁"
+        case .tram: "Tramway 有轨电车"
+        case .all: "巴黎轨道交通"
+        }
+    }
+}
+
+enum AtlasTime {
+    static let parisTimeZone = TimeZone(identifier: "Europe/Paris")!
+
+    static var parisCalendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = parisTimeZone
+        return calendar
+    }
+
+    static func dayHeading(for dayStart: Date, now: Date = .now) -> String {
+        let calendar = parisCalendar
+        let today = calendar.startOfDay(for: now)
+        let shortDate = dayStart.formatted(Date.FormatStyle().month(.defaultDigits).day(.defaultDigits).paris)
+        if calendar.isDate(dayStart, inSameDayAs: today) {
+            return "今天 · \(shortDate)"
+        }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: today),
+           calendar.isDate(dayStart, inSameDayAs: yesterday) {
+            return "昨天 · \(shortDate)"
+        }
+        if calendar.component(.year, from: dayStart) == calendar.component(.year, from: today) {
+            let weekday = dayStart.formatted(Date.FormatStyle().weekday(.short).paris)
+            return "\(shortDate) · \(weekday)"
+        }
+        return dayStart.formatted(Date.FormatStyle().year().month().day().paris)
+    }
+
+    static func durationText(_ seconds: TimeInterval) -> String {
+        let totalMinutes = max(1, Int((seconds / 60).rounded()))
+        if totalMinutes < 60 {
+            return "\(totalMinutes) 分钟"
+        }
+        let hours = totalMinutes / 60
+        let minutes = totalMinutes % 60
+        return minutes == 0 ? "\(hours) 小时" : "\(hours) 小时 \(minutes) 分"
+    }
+}
+
+extension Date.FormatStyle {
+    var paris: Self {
+        var style = self
+        style.timeZone = AtlasTime.parisTimeZone
+        return style
+    }
 }
 
 private struct AtlasGlass: ViewModifier {
@@ -52,9 +137,73 @@ private struct AtlasGlass: ViewModifier {
     }
 }
 
+private struct AtlasCard: ViewModifier {
+    let radius: CGFloat
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius)
+        content
+            .background(AtlasStyle.surface.opacity(0.86), in: shape)
+            .overlay {
+                shape.strokeBorder(AtlasStyle.border, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+    }
+}
+
 extension View {
     func atlasGlass(radius: CGFloat = 24) -> some View {
         modifier(AtlasGlass(radius: radius))
+    }
+
+    func atlasCard(radius: CGFloat = 20) -> some View {
+        modifier(AtlasCard(radius: radius))
+    }
+}
+
+struct AtlasLineBadge: View {
+    enum Style {
+        case filled
+        case outlined
+    }
+
+    let line: String
+    var color: Color? = nil
+    var style: Style = .filled
+
+    @Environment(\.self) private var environment
+
+    var body: some View {
+        let resolvedColor = color ?? AtlasStyle.color(for: line)
+        let components = resolvedColor.resolve(in: environment)
+        let luminance = 0.2126 * components.linearRed + 0.7152 * components.linearGreen + 0.0722 * components.linearBlue
+
+        Text(verbatim: line)
+            .font(.caption2.bold())
+            .monospacedDigit()
+            .padding(.horizontal, 7)
+            .frame(minWidth: 26, minHeight: 24)
+            .foregroundStyle(style == .filled ? (luminance > 0.179 ? Color.black : Color.white) : .white)
+            .background(style == .filled ? resolvedColor : resolvedColor.opacity(0.2), in: Capsule())
+            .overlay {
+                if style == .outlined {
+                    Capsule().strokeBorder(resolvedColor, lineWidth: 1.5)
+                }
+            }
+    }
+}
+
+struct AtlasTrainIcon: View {
+    let line: String
+    var color: Color? = nil
+
+    var body: some View {
+        let resolvedColor = color ?? AtlasStyle.color(for: line)
+        if let fleet = RegionalFleet.lines[line] {
+            RegionalTrainPortrait(line: line, color: resolvedColor, cab: fleet.cab)
+        } else {
+            AtlasTrainPortrait(line: line, color: resolvedColor)
+        }
     }
 }
 
