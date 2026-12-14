@@ -1,3 +1,4 @@
 version: 1
 bundleID: org.example.MetroLab
 infoPath: Config/MetroLab-Info.plist
+iconPath: Config/Assets.xcassets/AppIcon.appiconset/AppIcon.png

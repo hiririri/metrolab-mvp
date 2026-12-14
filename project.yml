@@ -10,13 +10,16 @@ targets:
   MetroLab:
     type: application
     platform: iOS
-    sources: [App]
+    sources:
+      - App
+      - Config/Assets.xcassets
     dependencies:
       - package: LocoKit
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.example.MetroLab
         SWIFT_VERSION: "5.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
       path: Config/Info.plist
       properties:
