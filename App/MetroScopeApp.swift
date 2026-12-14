@@ -5,8 +5,8 @@ struct MetroScopeApp: App {
     @StateObject private var model: Recorder
     @StateObject private var catalogue: SegmentCatalogue
     @StateObject private var router = AtlasRouter()
+    @State private var mountedTabs: Set<AtlasPage> = [.atlas]
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init() {
         let recorder = Recorder()
@@ -16,35 +16,38 @@ struct MetroScopeApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ZStack(alignment: .bottom) {
-                ZStack {
-                    tab(.atlas, path: $router.atlasPath) {
-                        MetroMapView(model: model, catalogue: catalogue, router: router)
-                    }
+            ZStack {
+                tab(.atlas, path: $router.atlasPath) {
+                    MetroMapView(model: model, catalogue: catalogue, router: router)
+                }
+                if mountedTabs.contains(.fleet) {
                     tab(.fleet, path: $router.fleetPath) {
                         FleetView(model: model, catalogue: catalogue, router: router)
                     }
+                }
+                if mountedTabs.contains(.insights) {
                     tab(.insights, path: $router.insightsPath) {
                         AtlasInsightsView(model: model, catalogue: catalogue, router: router)
                     }
+                }
+                if mountedTabs.contains(.journal) {
                     tab(.journal, path: $router.journalPath) {
                         RideHistoryView(model: model, catalogue: catalogue, router: router)
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: router.page)
-
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 if router.isAtRootOfCurrentTab {
                     AtlasTabBar(selection: router.page, pending: model.pendingCount) { target in
+                        mountedTabs.insert(target)
                         router.selectTab(target)
                     }
                     .padding(.horizontal, 18)
+                    .padding(.top, 4)
                     .padding(.bottom, 6)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .zIndex(10)
                 }
             }
-            .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.84), value: router.isAtRootOfCurrentTab)
             .background {
                 if router.page == .atlas {
                     AtlasStyle.mapBackground.ignoresSafeArea()
@@ -62,6 +65,9 @@ struct MetroScopeApp: App {
             .sheet(isPresented: $router.presentsManualEntry) {
                 RegionalRideEntryView(model: model, catalogue: catalogue, initialLine: router.manualEntryInitialLine)
             }
+            .onChange(of: router.page) { _, next in
+                mountedTabs.insert(next)
+            }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { model.refreshPermissions() }
             }
@@ -75,7 +81,6 @@ struct MetroScopeApp: App {
     ) -> some View {
         NavigationStack(path: path) {
             content()
-                .safeAreaPadding(.bottom, tab == .atlas ? 0 : (router.isAtRootOfCurrentTab ? 72 : 0))
                 .navigationDestination(for: AtlasDestination.self) { destination in
                     destinationView(destination)
                 }

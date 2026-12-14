@@ -154,8 +154,12 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
             sessionStarted = .distantFuture
             if loco.recordingState != .off { loco.stopRecording() }
         }
-        captureState = state
-        message = information
+        if captureState != state {
+            captureState = state
+        }
+        if message != information {
+            message = information
+        }
     }
 
     private func requestMotion() {

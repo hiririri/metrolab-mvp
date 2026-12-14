@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 enum AtlasPage: String, CaseIterable {
     case atlas = "Atlas"
@@ -25,33 +28,19 @@ enum AtlasPage: String, CaseIterable {
     }
 }
 
-private struct TabPressButtonStyle: ButtonStyle {
-    let reduceMotion: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.90 : 1.0)
-            .animation(
-                reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.65),
-                value: configuration.isPressed
-            )
-    }
-}
-
 struct AtlasTabBar: View {
     let selection: AtlasPage
     let pending: Int
     let onSelect: (AtlasPage) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
+    @State private var pressedPage: AtlasPage?
     @State private var dragX: CGFloat?
     @State private var dragStretch: CGFloat = 0
     @State private var hoverPage: AtlasPage?
     @State private var bounceCount: [AtlasPage: Int] = [:]
     @State private var hapticStep = 0
-    @GestureState private var isScrubbing = false
 
     private let pages = AtlasPage.allCases
     private let barHeight: CGFloat = 58
@@ -62,75 +51,111 @@ struct AtlasTabBar: View {
     }
 
     var body: some View {
-        GeometryReader { proxy in
-            let innerWidth = max(1, proxy.size.width - inset * 2)
-            let slotWidth = innerWidth / CGFloat(pages.count)
-            let activeIndex = CGFloat(pages.firstIndex(of: selection) ?? 0)
-            let indicatorCenterX = computedIndicatorCenter(slotWidth: slotWidth, activeIndex: activeIndex, innerWidth: innerWidth)
-            let isDragging = dragX != nil
+        ZStack {
+            // Pure visual layer (never intercepts touches).
+            GeometryReader { proxy in
+                let innerWidth = max(1, proxy.size.width - inset * 2)
+                let slotWidth = innerWidth / CGFloat(pages.count)
+                let activeIndex = CGFloat(pages.firstIndex(of: selection) ?? 0)
+                let indicatorCenterX = computedIndicatorCenter(slotWidth: slotWidth, activeIndex: activeIndex, innerWidth: innerWidth)
+                let isDragging = dragX != nil
 
-            ZStack(alignment: .leading) {
-                // Fluid Liquid Glass sliding lens indicator
-                selectionLens(width: slotWidth, isDragging: isDragging)
-                    .position(x: inset + indicatorCenterX, y: proxy.size.height / 2)
-                    .allowsHitTesting(false)
-                    .animation(
-                        reduceMotion
-                            ? nil
-                            : (isDragging
-                                ? .interactiveSpring(response: 0.14, dampingFraction: 0.85)
-                                : .spring(response: 0.34, dampingFraction: 0.74)),
-                        value: indicatorCenterX
-                    )
-                    .animation(
-                        reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.72),
-                        value: isDragging
-                    )
+                ZStack(alignment: .leading) {
+                    selectionLens(width: slotWidth, isDragging: isDragging)
+                        .position(x: inset + indicatorCenterX, y: proxy.size.height / 2)
+                        .animation(
+                            reduceMotion
+                                ? nil
+                                : (isDragging
+                                    ? .interactiveSpring(response: 0.14, dampingFraction: 0.86)
+                                    : .spring(response: 0.30, dampingFraction: 0.74)),
+                            value: indicatorCenterX
+                        )
+                        .animation(
+                            reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.72),
+                            value: isDragging
+                        )
 
-                // Native instant Buttons for 0ms tap responsiveness
-                HStack(spacing: 0) {
-                    ForEach(pages, id: \.self) { page in
-                        let isHighlighted = activePage == page
-                        Button {
-                            commitSelection(page)
-                        } label: {
-                            tabLabel(page, selected: isHighlighted)
+                    HStack(spacing: 0) {
+                        ForEach(pages, id: \.self) { page in
+                            let isHighlighted = activePage == page
+                            let isPressed = pressedPage == page
+                            tabLabel(page, selected: isHighlighted, pressed: isPressed)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(TabPressButtonStyle(reduceMotion: reduceMotion))
-                        .accessibilityLabel(page.accessibilityName)
-                        .accessibilityValue(page == .journal && pending > 0 ? "\(pending) 趟待确认" : "")
-                        .accessibilityAddTraits(selection == page ? .isSelected : [])
                     }
+                    .padding(.horizontal, inset)
                 }
-                .padding(.horizontal, inset)
             }
-            .contentShape(Capsule())
-            // Minimum 12pt horizontal travel activates scrub without ever delaying quick taps.
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 12)
-                    .updating($isScrubbing) { _, state, _ in
-                        state = true
+            .allowsHitTesting(false)
+
+            // Zero-latency UIControl touch layer: handles instant tap + 120Hz scrub
+            // with zero SwiftUI gesture recognizer disambiguation or glass hit-test interference.
+            #if canImport(UIKit)
+            TabBarTouchControl(
+                count: pages.count,
+                inset: inset,
+                onPressBegan: { index in
+                    pressedPage = pages[index]
+                },
+                onScrubChanged: { x, stretch, index in
+                    pressedPage = nil
+                    dragX = x - inset
+                    dragStretch = stretch
+                    let target = pages[index]
+                    if hoverPage != target {
+                        hoverPage = target
+                        hapticStep += 1
                     }
-                    .onChanged { value in
-                        handleScrubChanged(value, innerWidth: innerWidth, slotWidth: slotWidth)
-                    }
-                    .onEnded { value in
-                        handleScrubEnded(value, innerWidth: innerWidth, slotWidth: slotWidth)
-                    }
+                },
+                onScrubEnded: { index in
+                    let target = pages[index]
+                    clearTransientState()
+                    commitSelection(target)
+                },
+                onTap: { index in
+                    let target = pages[index]
+                    clearTransientState()
+                    commitSelection(target)
+                },
+                onCancel: {
+                    clearTransientState()
+                }
             )
+            #else
+            HStack(spacing: 0) {
+                ForEach(pages, id: \.self) { page in
+                    Button {
+                        commitSelection(page)
+                    } label: {
+                        Color.clear.contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, inset)
+            #endif
         }
         .frame(height: barHeight)
-        .atlasGlass(radius: barHeight / 2)
+        // Liquid Glass strictly in a non-hit-testing background layer so it never blocks or delays touches.
+        .background {
+            Color.clear
+                .atlasGlass(radius: barHeight / 2)
+                .allowsHitTesting(false)
+        }
         .shadow(color: .black.opacity(0.32), radius: 18, y: 8)
         .sensoryFeedback(.selection, trigger: hapticStep)
-        .onChange(of: isScrubbing) { _, scrubbing in
-            if !scrubbing && dragX != nil {
-                clearScrubState()
+        .accessibilityRepresentation {
+            HStack {
+                ForEach(pages, id: \.self) { page in
+                    Button(page.accessibilityName) {
+                        commitSelection(page)
+                    }
+                    .accessibilityValue(page == .journal && pending > 0 ? "\(pending) 趟待确认" : "")
+                    .accessibilityAddTraits(selection == page ? .isSelected : [])
+                }
             }
         }
-        .accessibilityElement(children: .contain)
     }
 
     private func computedIndicatorCenter(slotWidth: CGFloat, activeIndex: CGFloat, innerWidth: CGFloat) -> CGFloat {
@@ -141,14 +166,13 @@ struct AtlasTabBar: View {
         return (activeIndex + 0.5) * slotWidth
     }
 
-    @ViewBuilder
     private func selectionLens(width: CGFloat, isDragging: Bool) -> some View {
         let stretchX: CGFloat = isDragging ? (1.06 + min(0.08, abs(dragStretch))) : 1.0
         let stretchY: CGFloat = isDragging ? 1.08 : 1.0
         let pillWidth = max(44, width - 4)
         let pillHeight = barHeight - inset * 2
 
-        let basePill = Capsule()
+        return Capsule()
             .fill(
                 LinearGradient(
                     colors: [
@@ -164,51 +188,31 @@ struct AtlasTabBar: View {
                     .strokeBorder(
                         LinearGradient(
                             colors: [
-                                .white.opacity(isDragging ? 0.45 : 0.28),
+                                .white.opacity(isDragging ? 0.42 : 0.26),
                                 AtlasStyle.accent.opacity(0.18),
                                 .white.opacity(0.06),
                             ],
                             startPoint: .top,
                             endPoint: .bottom
                         ),
-                        lineWidth: isDragging ? 1.1 : 0.8
+                        lineWidth: isDragging ? 1.0 : 0.8
                     )
             }
-            .shadow(color: .black.opacity(isDragging ? 0.28 : 0.16), radius: isDragging ? 8 : 4, y: 2)
-
-        if reduceTransparency {
-            basePill
-                .frame(width: pillWidth, height: pillHeight)
-                .scaleEffect(x: stretchX, y: stretchY)
-        } else {
-            #if compiler(>=6.2) && canImport(FoundationModels)
-            if #available(iOS 26, *) {
-                basePill
-                    .glassEffect(.regular.tint(AtlasStyle.accent.opacity(isDragging ? 0.22 : 0.12)), in: Capsule())
-                    .frame(width: pillWidth, height: pillHeight)
-                    .scaleEffect(x: stretchX, y: stretchY)
-            } else {
-                basePill
-                    .frame(width: pillWidth, height: pillHeight)
-                    .scaleEffect(x: stretchX, y: stretchY)
-            }
-            #else
-            basePill
-                .frame(width: pillWidth, height: pillHeight)
-                .scaleEffect(x: stretchX, y: stretchY)
-            #endif
-        }
+            .shadow(color: .black.opacity(isDragging ? 0.26 : 0.14), radius: isDragging ? 8 : 4, y: 2)
+            .frame(width: pillWidth, height: pillHeight)
+            .scaleEffect(x: stretchX, y: stretchY)
     }
 
-    private func tabLabel(_ page: AtlasPage, selected: Bool) -> some View {
+    private func tabLabel(_ page: AtlasPage, selected: Bool, pressed: Bool) -> some View {
         let bounces = bounceCount[page, default: 0]
+        let scale: CGFloat = pressed ? 0.91 : (selected ? 1.03 : 1.0)
         return ViewThatFits(in: .horizontal) {
             tabContent(page, selected: selected, bounces: bounces, showTitle: true)
                 .fixedSize(horizontal: true, vertical: false)
             tabContent(page, selected: selected, bounces: bounces, showTitle: false)
         }
-        .scaleEffect(selected ? 1.03 : 1.0)
-        .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.72), value: selected)
+        .scaleEffect(scale)
+        .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.7), value: scale)
     }
 
     private func tabContent(_ page: AtlasPage, selected: Bool, bounces: Int, showTitle: Bool) -> some View {
@@ -236,34 +240,8 @@ struct AtlasTabBar: View {
         .foregroundStyle(selected ? AtlasStyle.accent : .white.opacity(0.78))
     }
 
-    private func pageAt(x: CGFloat, innerWidth: CGFloat, slotWidth: CGFloat) -> AtlasPage {
-        let local = min(max(0, x - inset), innerWidth - 0.01)
-        let index = min(pages.count - 1, max(0, Int(local / slotWidth)))
-        return pages[index]
-    }
-
-    private func handleScrubChanged(_ value: DragGesture.Value, innerWidth: CGFloat, slotWidth: CGFloat) {
-        guard abs(value.translation.width) >= abs(value.translation.height) * 0.7 || dragX != nil else {
-            return
-        }
-        let localX = value.location.x - inset
-        let target = pageAt(x: value.location.x, innerWidth: innerWidth, slotWidth: slotWidth)
-        dragX = localX
-        dragStretch = min(0.08, abs(value.predictedEndTranslation.width - value.translation.width) / 400)
-        if hoverPage != target {
-            hoverPage = target
-            hapticStep += 1
-        }
-    }
-
-    private func handleScrubEnded(_ value: DragGesture.Value, innerWidth: CGFloat, slotWidth: CGFloat) {
-        guard dragX != nil else { return }
-        let target = pageAt(x: value.location.x, innerWidth: innerWidth, slotWidth: slotWidth)
-        clearScrubState()
-        commitSelection(target)
-    }
-
-    private func clearScrubState() {
+    private func clearTransientState() {
+        pressedPage = nil
         dragX = nil
         dragStretch = 0
         hoverPage = nil
@@ -274,12 +252,137 @@ struct AtlasTabBar: View {
             hapticStep += 1
         }
         bounceCount[page, default: 0] += 1
-        if reduceMotion {
-            onSelect(page)
-        } else {
-            withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
-                onSelect(page)
-            }
-        }
+        onSelect(page)
     }
 }
+
+#if canImport(UIKit)
+private struct TabBarTouchControl: UIViewRepresentable {
+    let count: Int
+    let inset: CGFloat
+    let onPressBegan: (Int) -> Void
+    let onScrubChanged: (CGFloat, CGFloat, Int) -> Void
+    let onScrubEnded: (Int) -> Void
+    let onTap: (Int) -> Void
+    let onCancel: () -> Void
+
+    func makeUIView(context: Context) -> TabBarTouchUIControl {
+        let control = TabBarTouchUIControl()
+        configure(control)
+        return control
+    }
+
+    func updateUIView(_ uiView: TabBarTouchUIControl, context: Context) {
+        configure(uiView)
+    }
+
+    private func configure(_ control: TabBarTouchUIControl) {
+        control.count = count
+        control.inset = inset
+        control.onPressBegan = onPressBegan
+        control.onScrubChanged = onScrubChanged
+        control.onScrubEnded = onScrubEnded
+        control.onTap = onTap
+        control.onCancel = onCancel
+    }
+}
+
+private final class TabBarTouchUIControl: UIControl {
+    var count: Int = 4
+    var inset: CGFloat = 5
+    var onPressBegan: ((Int) -> Void)?
+    var onScrubChanged: ((CGFloat, CGFloat, Int) -> Void)?
+    var onScrubEnded: ((Int) -> Void)?
+    var onTap: ((Int) -> Void)?
+    var onCancel: (() -> Void)?
+
+    private var touchDownPoint: CGPoint?
+    private var touchDownIndex: Int = 0
+    private var isScrubbing = false
+    private var lastX: CGFloat = 0
+    private var lastTimestamp: TimeInterval = 0
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isOpaque = false
+        isMultipleTouchEnabled = false
+        isExclusiveTouch = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func slotIndex(for x: CGFloat) -> Int {
+        let safeCount = max(1, count)
+        let innerWidth = max(1, bounds.width - inset * 2)
+        let slotWidth = innerWidth / CGFloat(safeCount)
+        let local = min(max(0, x - inset), innerWidth - 0.01)
+        return min(safeCount - 1, max(0, Int(local / slotWidth)))
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let touch = touches.first else { return }
+        let pt = touch.location(in: self)
+        let idx = slotIndex(for: pt.x)
+        touchDownPoint = pt
+        touchDownIndex = idx
+        isScrubbing = false
+        lastX = pt.x
+        lastTimestamp = touch.timestamp
+        onPressBegan?(idx)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let touch = touches.first, let start = touchDownPoint else { return }
+        let pt = touch.location(in: self)
+        let dx = pt.x - start.x
+        let dy = pt.y - start.y
+
+        if !isScrubbing {
+            guard abs(dx) >= 10 && abs(dx) >= abs(dy) * 0.65 else { return }
+            isScrubbing = true
+        }
+
+        let dt = max(0.008, touch.timestamp - lastTimestamp)
+        let velocity = abs(pt.x - lastX) / CGFloat(dt)
+        let stretch = min(0.08, velocity / 3200)
+        lastX = pt.x
+        lastTimestamp = touch.timestamp
+
+        onScrubChanged?(pt.x, stretch, slotIndex(for: pt.x))
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let touch = touches.first, touchDownPoint != nil else {
+            resetTracking()
+            onCancel?()
+            return
+        }
+        let pt = touch.location(in: self)
+        let wasScrubbing = isScrubbing
+        let fallbackIndex = touchDownIndex
+        resetTracking()
+
+        if wasScrubbing {
+            onScrubEnded?(slotIndex(for: pt.x))
+        } else {
+            let forgivingBounds = bounds.insetBy(dx: -12, dy: -24)
+            let targetIndex = forgivingBounds.contains(pt) ? slotIndex(for: pt.x) : fallbackIndex
+            onTap?(targetIndex)
+        }
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        resetTracking()
+        onCancel?()
+    }
+
+    private func resetTracking() {
+        touchDownPoint = nil
+        isScrubbing = false
+    }
+}
+#endif
