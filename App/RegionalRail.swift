@@ -77,6 +77,26 @@ struct RegionalRail {
         }
     }
 
+    private static func snappedPoint(to target: CGPoint, on polylines: [[CGPoint]]) -> CGPoint {
+        var bestDist = CGFloat.infinity
+        var bestPoint = target
+        for poly in polylines where poly.count > 1 {
+            for (a, b) in zip(poly, poly.dropFirst()) {
+                let dx = b.x - a.x
+                let dy = b.y - a.y
+                let denom = dx * dx + dy * dy
+                let t: CGFloat = denom < 1e-6 ? 0 : min(1, max(0, ((target.x - a.x) * dx + (target.y - a.y) * dy) / denom))
+                let proj = CGPoint(x: a.x + t * dx, y: a.y + t * dy)
+                let d = hypot(target.x - proj.x, target.y - proj.y)
+                if d < bestDist {
+                    bestDist = d
+                    bestPoint = proj
+                }
+            }
+        }
+        return bestDist <= 150 ? bestPoint : target
+    }
+
     private init() {
         let resource = networkResources.url(forResource: "regional-rail", withExtension: "json")
             .flatMap { try? Data(contentsOf: $0) }
@@ -84,20 +104,31 @@ struct RegionalRail {
         network = resource?.network ?? Network(stations: [], edges: [])
         lines = (resource?.lines ?? []).map { line in
             var path = Path()
+            var allPolys = [[CGPoint]]()
             for piece in line.paths {
-                path.addLines(Self.points(piece))
+                let pts = Self.points(piece)
+                if pts.count > 1 {
+                    allPolys.append(pts)
+                    path.addLines(pts)
+                }
             }
             let hex = Int(line.color, radix: 16) ?? 0x78ADA3
             let color = Color(red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255,
                               blue: Double(hex & 255) / 255)
-            let stations = line.stations.filter { $0.point.count == 2 && $0.point.allSatisfy(\.isFinite) }
-            let ids = Dictionary(uniqueKeysWithValues: stations.map { ($0.name, $0.id) })
+            let rawStations = line.stations.filter { $0.point.count == 2 && $0.point.allSatisfy(\.isFinite) }
+            let ids = Dictionary(uniqueKeysWithValues: rawStations.map { ($0.name, $0.id) })
             let segments = line.segments.compactMap { segment -> Segment? in
                 let points = Self.points(segment.points)
                 guard points.count > 1, let a = ids[segment.a], let b = ids[segment.b] else { return nil }
                 var path = Path()
                 path.addLines(points)
                 return Segment(key: SegmentKey(line: line.id, a: a, b: b), points: points, path: path)
+            }
+            let segmentPolys = segments.map(\.points)
+            let snapPolys = segmentPolys.isEmpty ? allPolys : segmentPolys
+            let stations = rawStations.map { station -> Station in
+                let snapped = Self.snappedPoint(to: station.anchor, on: snapPolys)
+                return Station(id: station.id, name: station.name, point: [Double(snapped.x), Double(snapped.y)], major: station.major)
             }
             let incident = Dictionary(grouping: segments.flatMap { [$0.key.a, $0.key.b] }, by: { $0 })
             let terminals = Set(incident.keys.filter { incident[$0]?.count == 1 })
