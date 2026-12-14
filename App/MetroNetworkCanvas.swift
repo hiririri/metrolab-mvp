@@ -12,6 +12,8 @@ struct MetroNetworkCanvas: View {
     let visitedOnly: Bool
     let labelDensity: AtlasLabelDensity
     let resetToken: Int
+    var topClearance: CGFloat = 120
+    var bottomClearance: CGFloat = 180
     let onHit: ([SegmentKey]) -> Void
 
     private var displayedRail: [RegionalRail.Line] {
@@ -91,10 +93,10 @@ struct MetroNetworkCanvas: View {
                         let transformed = basePath.applying(transform)
                         let isFocused = line == lineID
                         let trackColor = geometry.colors[lineID] ?? baseTone
-                        let baseWidth: CGFloat = (isFocused ? 2.3 : 1.5) * strokeScale
+                        let baseWidth: CGFloat = (isFocused ? 2.5 : 1.5) * strokeScale
                         let tone: Color = isFocused
-                            ? trackColor.opacity(0.55)
-                            : (line != nil ? baseTone.opacity(0.24) : baseTone.opacity(0.95))
+                            ? trackColor.opacity(0.58)
+                            : (line != nil ? baseTone.opacity(0.15) : baseTone.opacity(0.95))
                         context.stroke(transformed, with: .color(tone), style: StrokeStyle(lineWidth: baseWidth, lineCap: .round, lineJoin: .round))
                         if line == nil && colorHint > 0.01 {
                             context.stroke(transformed, with: .color(trackColor.opacity(colorHint)), style: StrokeStyle(lineWidth: baseWidth, lineCap: .round, lineJoin: .round))
@@ -105,8 +107,8 @@ struct MetroNetworkCanvas: View {
                 let orderedRegional = regional.sorted { ($0.id == line ? 1 : 0) < ($1.id == line ? 1 : 0) }
                 for rail in orderedRegional {
                     let isFocused = rail.id == line
-                    let neutral = isFocused ? rail.color.opacity(0.55) : baseTone.opacity(line == nil ? 0.95 : 0.24)
-                    let railWidth: CGFloat = (isFocused ? 2.2 : 1.5) * strokeScale
+                    let neutral = isFocused ? rail.color.opacity(0.58) : baseTone.opacity(line == nil ? 0.95 : 0.15)
+                    let railWidth: CGFloat = (isFocused ? 2.4 : 1.5) * strokeScale
                     context.stroke(rail.path.applying(transform), with: .color(neutral), style: StrokeStyle(lineWidth: railWidth, lineCap: .round, lineJoin: .round))
                 }
 
@@ -172,11 +174,15 @@ struct MetroNetworkCanvas: View {
             .contentShape(Rectangle())
             .gesture(mapInteraction(size: size, transform: transform))
             .sensoryFeedback(.selection, trigger: oneHandFeedback)
-            .accessibilityLabel("巴黎交通路网")
-            .accessibilityHint("单指拖动平移，双指捏合或双击后上下滑动缩放，点按线路查看区间次数")
-            .accessibilityAction(named: "放大地图") { zoom(by: 1.6, in: size) }
-            .accessibilityAction(named: "缩小地图") { zoom(by: 1 / 1.6, in: size) }
-            .accessibilityAction(named: "复位地图") { resetCamera() }
+            .accessibilityLabel(L10n.t(zh: "巴黎交通路网", en: "Paris Transit Network", fr: "Réseau de transport parisien"))
+            .accessibilityHint(L10n.t(
+                zh: "单指拖动平移，双指捏合或双击后上下滑动缩放，点按线路查看区间次数",
+                en: "Drag to pan, pinch or double-tap and drag vertically to zoom, tap a line to inspect segment counts",
+                fr: "Glissez pour déplacer, pincez ou touchez deux fois puis glissez pour zoomer, touchez une ligne pour voir les tronçons"
+            ))
+            .accessibilityAction(named: L10n.t(zh: "放大地图", en: "Zoom In", fr: "Zoomer")) { zoom(by: 1.6, in: size) }
+            .accessibilityAction(named: L10n.t(zh: "缩小地图", en: "Zoom Out", fr: "Dézoomer")) { zoom(by: 1 / 1.6, in: size) }
+            .accessibilityAction(named: L10n.t(zh: "复位地图", en: "Reset Map", fr: "Réinitialiser la carte")) { resetCamera() }
             .overlay(alignment: .trailing) {
                 VStack(spacing: 8) {
                     if isOneHandZoomDragging {
@@ -190,7 +196,7 @@ struct MetroNetworkCanvas: View {
                             .accessibilityHidden(true)
                     }
                     if isCameraModified {
-                        cameraControl("复位地图", icon: "scope", highlighted: true) {
+                        cameraControl(L10n.t(zh: "复位地图", en: "Reset Map", fr: "Réinitialiser la carte"), icon: "scope", highlighted: true) {
                             resetCamera()
                         }
                         .transition(.scale.combined(with: .opacity))
@@ -254,11 +260,8 @@ struct MetroNetworkCanvas: View {
 
     private func clamped(_ target: Camera, in size: CGSize) -> Camera {
         let zoom = min(16, max(1, target.zoom))
-        if zoom <= 1.01 {
-            return Camera(zoom: 1, offset: .zero)
-        }
-        let maxX = size.width * (zoom - 0.6) * 0.55
-        let maxY = size.height * (zoom - 0.6) * 0.55
+        let maxX = max(size.width * 0.28, size.width * (zoom - 0.6) * 0.55)
+        let maxY = max(size.height * 0.28, size.height * (zoom - 0.6) * 0.55)
         let width = min(maxX, max(-maxX, target.offset.width))
         let height = min(maxY, max(-maxY, target.offset.height))
         return Camera(zoom: zoom, offset: CGSize(width: width, height: height))
@@ -463,17 +466,25 @@ struct MetroNetworkCanvas: View {
     }
 
     private func viewportInsets(for size: CGSize) -> (top: CGFloat, bottom: CGFloat) {
-        let top = min(104, size.height * 0.14)
-        let bottom = min(136, size.height * 0.19)
-        return (top, bottom)
+        let rawTop = max(topClearance, size.height * 0.14)
+        let rawBottom = max(bottomClearance, size.height * 0.19)
+        let maxCombined = size.height * 0.68
+        let combined = rawTop + rawBottom
+        if combined > maxCombined && combined > 0 {
+            let ratio = maxCombined / combined
+            return (rawTop * ratio, rawBottom * ratio)
+        }
+        return (rawTop, rawBottom)
     }
 
     private func fitScale(_ size: CGSize) -> CGFloat {
         let bounds = mapBounds
         guard bounds.width > 0, bounds.height > 0, !bounds.isNull else { return 1 }
         let insets = viewportInsets(for: size)
-        let usableWidth = max(40, size.width - 56)
-        let usableHeight = max(60, size.height - insets.top - insets.bottom - 24)
+        let horizontalPadding: CGFloat = line != nil ? 76 : 56
+        let verticalPadding: CGFloat = line != nil ? 36 : 24
+        let usableWidth = max(40, size.width - horizontalPadding)
+        let usableHeight = max(60, size.height - insets.top - insets.bottom - verticalPadding)
         return min(usableWidth / bounds.width, usableHeight / bounds.height)
     }
 

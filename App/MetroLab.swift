@@ -19,7 +19,7 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
     #endif
 
     @Published private(set) var entries: [RideEntry] = []
-    @Published private(set) var message = "已停止"
+    @Published private(set) var message = L10n.t(zh: "已停止", en: "Stopped", fr: "Arrêté")
     @Published private(set) var captureState = CaptureState.stopped
     @Published private(set) var wantsRecording: Bool
     @Published private(set) var preview: Ride?
@@ -104,36 +104,36 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         let location = auth.authorizationStatus
         let motionStatus = CMMotionActivityManager.authorizationStatus()
         var state = CaptureState.resolve(wanted: wantsRecording, location: location, motion: motionStatus)
-        var information = "已停止"
+        var information = L10n.t(zh: "已停止", en: "Stopped", fr: "Arrêté")
         if wantsRecording {
             if ledger == nil {
                 state = .blocked
-                information = "无法读取本机行程记录"
+                information = L10n.t(zh: "无法读取本机行程记录", en: "Unable to read local ride ledger", fr: "Impossible de lire le journal local")
             } else if location == .denied || location == .restricted {
-                information = "请在设置中允许始终定位"
+                information = L10n.t(zh: "请在设置中允许始终定位", en: "Allow Always Location in Settings", fr: "Autorisez Localisation Toujours dans Réglages")
             } else if location == .notDetermined {
-                information = "等待定位权限"
+                information = L10n.t(zh: "等待定位权限", en: "Waiting for location permission", fr: "En attente de la localisation")
                 auth.requestWhenInUseAuthorization()
             } else if location == .authorizedWhenInUse {
                 state = .blocked
-                information = "请允许始终定位，以便锁屏记录"
+                information = L10n.t(zh: "请允许始终定位，以便锁屏记录", en: "Allow Always Location for lock-screen capture", fr: "Autorisez Toujours pour le suivi écran verrouillé")
                 if !requestedAlways {
                     requestedAlways = true
                     auth.requestAlwaysAuthorization()
                 }
             } else if auth.accuracyAuthorization != .fullAccuracy {
                 state = .blocked
-                information = "请在定位设置中开启精确位置"
+                information = L10n.t(zh: "请在定位设置中开启精确位置", en: "Enable Precise Location in Settings", fr: "Activez Position exacte dans Réglages")
             } else if !CMMotionActivityManager.isActivityAvailable() {
                 state = .blocked
-                information = "此设备无法提供运动与健身数据"
+                information = L10n.t(zh: "此设备无法提供运动与健身数据", en: "Motion & Fitness unavailable on this device", fr: "Mouvements et forme indisponible sur cet appareil")
             } else if motionStatus == .notDetermined {
-                information = "等待运动与健身权限"
+                information = L10n.t(zh: "等待运动与健身权限", en: "Waiting for Motion & Fitness permission", fr: "En attente de Mouvements et forme")
                 requestMotion()
             } else if motionStatus != .authorized {
-                information = "请在设置中允许运动与健身"
+                information = L10n.t(zh: "请在设置中允许运动与健身", en: "Allow Motion & Fitness in Settings", fr: "Autorisez Mouvements et forme dans Réglages")
             } else {
-                information = "正在记录"
+                information = L10n.t(zh: "正在记录", en: "Recording", fr: "Enregistrement en cours")
             }
         }
         if state == .active {
@@ -146,7 +146,7 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
                 loco.startRecording()
                 if !loco.recordingState.isCurrentRecorder {
                     state = .blocked
-                    information = "采集已中断"
+                    information = L10n.t(zh: "采集已中断", en: "Capture interrupted", fr: "Capture interrompue")
                 }
             }
         } else {
@@ -173,7 +173,7 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
                 self.refreshPermissions()
             } else if self.wantsRecording {
                 self.captureState = .blocked
-                self.message = error?.localizedDescription ?? "请检查运动与健身权限"
+                self.message = error?.localizedDescription ?? L10n.t(zh: "请检查运动与健身权限", en: "Check Motion & Fitness permission", fr: "Vérifiez l'autorisation Mouvements et forme")
             }
         }
     }
@@ -186,7 +186,7 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
             self.sessionStarted = Date()
             if self.recording && !self.loco.recordingState.isCurrentRecorder {
                 self.captureState = .blocked
-                self.message = "采集已中断"
+                self.message = L10n.t(zh: "采集已中断", en: "Capture interrupted", fr: "Capture interrompue")
             }
         }
     }
@@ -225,7 +225,8 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
         captureDiagnostics = diagnostics
         if let latest = diagnostics.lastFix {
-            message = "最近采样 " + latest.formatted(date: .omitted, time: .standard)
+            let timeStr = latest.formatted(Date.FormatStyle().hour().minute().second().paris)
+            message = L10n.t(zh: "最近采样 \(timeStr)", en: "Last fix \(timeStr)", fr: "Dernier point \(timeStr)")
         }
         if Self.isFieldTestBuild {
             do {

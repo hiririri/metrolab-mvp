@@ -47,7 +47,8 @@ enum AtlasStyle {
     }
 
     static func displayName(for line: String) -> String {
-        AtlasTransport.mode(for: line) == .metro ? "\(line) 号线" : line
+        guard AtlasTransport.mode(for: line) == .metro else { return line }
+        return L10n.t(zh: "\(line) 号线", en: "Line \(line)", fr: "Ligne \(line)")
     }
 
     static func modelName(for line: String) -> String? {
@@ -56,10 +57,10 @@ enum AtlasStyle {
 
     static func modeTitle(for line: String) -> String {
         switch AtlasTransport.mode(for: line) {
-        case .metro: "巴黎地铁"
-        case .rer: "RER 快铁"
-        case .tram: "Tramway 有轨电车"
-        case .all: "巴黎轨道交通"
+        case .metro: return L10n.t(zh: "巴黎地铁", en: "Paris Métro", fr: "Métro de Paris")
+        case .rer: return L10n.t(zh: "RER 快铁", en: "RER Regional Rail", fr: "RER Île-de-France")
+        case .tram: return L10n.t(zh: "Tramway 有轨电车", en: "Paris Tramway", fr: "Tramway")
+        case .all: return L10n.t(zh: "巴黎轨道交通", en: "Paris Transit", fr: "Transports parisiens")
         }
     }
 }
@@ -78,11 +79,11 @@ enum AtlasTime {
         let today = calendar.startOfDay(for: now)
         let shortDate = dayStart.formatted(Date.FormatStyle().month(.defaultDigits).day(.defaultDigits).paris)
         if calendar.isDate(dayStart, inSameDayAs: today) {
-            return "今天 · \(shortDate)"
+            return L10n.t(zh: "今天 · \(shortDate)", en: "Today · \(shortDate)", fr: "Aujourd'hui · \(shortDate)")
         }
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: today),
            calendar.isDate(dayStart, inSameDayAs: yesterday) {
-            return "昨天 · \(shortDate)"
+            return L10n.t(zh: "昨天 · \(shortDate)", en: "Yesterday · \(shortDate)", fr: "Hier · \(shortDate)")
         }
         if calendar.component(.year, from: dayStart) == calendar.component(.year, from: today) {
             let weekday = dayStart.formatted(Date.FormatStyle().weekday(.short).paris)
@@ -94,11 +95,14 @@ enum AtlasTime {
     static func durationText(_ seconds: TimeInterval) -> String {
         let totalMinutes = max(1, Int((seconds / 60).rounded()))
         if totalMinutes < 60 {
-            return "\(totalMinutes) 分钟"
+            return L10n.t(zh: "\(totalMinutes) 分钟", en: "\(totalMinutes) min", fr: "\(totalMinutes) min")
         }
         let hours = totalMinutes / 60
         let minutes = totalMinutes % 60
-        return minutes == 0 ? "\(hours) 小时" : "\(hours) 小时 \(minutes) 分"
+        if minutes == 0 {
+            return L10n.t(zh: "\(hours) 小时", en: "\(hours) h", fr: "\(hours) h")
+        }
+        return L10n.t(zh: "\(hours) 小时 \(minutes) 分", en: "\(hours) h \(minutes) m", fr: "\(hours) h \(minutes)")
     }
 }
 
@@ -106,6 +110,7 @@ extension Date.FormatStyle {
     var paris: Self {
         var style = self
         style.timeZone = AtlasTime.parisTimeZone
+        style.locale = L10n.locale
         return style
     }
 }

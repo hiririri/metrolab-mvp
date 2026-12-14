@@ -18,7 +18,11 @@ struct RegionalRideEntryView: View {
     private enum StationRole: Identifiable {
         case departure, destination
         var id: Int { self == .departure ? 0 : 1 }
-        var title: String { self == .departure ? "选择出发站" : "选择到达站" }
+        var title: String {
+            self == .departure
+                ? L10n.t(zh: "选择出发站", en: "Departure Station", fr: "Station de départ")
+                : L10n.t(zh: "选择到达站", en: "Arrival Station", fr: "Station d'arrivée")
+        }
     }
 
     private var availableLines: [String] {
@@ -58,12 +62,19 @@ struct RegionalRideEntryView: View {
                     stationSelectionSection(canSwap: departure != nil && destination != nil)
 
                     if departure != nil, destination != nil, route == nil {
-                        Label("这两站之间没有可用的直达区间，请尝试调换方向或更换站点。", systemImage: "exclamationmark.triangle")
-                            .font(.footnote)
-                            .foregroundStyle(AtlasStyle.warning)
-                            .padding(12)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .atlasCard(radius: 14)
+                        Label(
+                            L10n.t(
+                                zh: "这两站之间没有可用的直达区间，请尝试调换方向或更换站点。",
+                                en: "No direct path between these two stations. Try swapping direction or picking another stop.",
+                                fr: "Aucun trajet direct entre ces stations. Essayez d'inverser le sens ou de changer d'arrêt."
+                            ),
+                            systemImage: "exclamationmark.triangle"
+                        )
+                        .font(.footnote)
+                        .foregroundStyle(AtlasStyle.warning)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .atlasCard(radius: 14)
                     }
 
                     timeSection
@@ -75,14 +86,14 @@ struct RegionalRideEntryView: View {
                 .padding(18)
             }
             .background(AtlasStyle.background.ignoresSafeArea())
-            .navigationTitle("补记行程")
+            .navigationTitle(L10n.t(zh: "补记行程", en: "Log Ride", fr: "Ajouter un trajet"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
+                    Button(L10n.t(zh: "取消", en: "Cancel", fr: "Annuler")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("保存") {
+                    Button(L10n.t(zh: "保存", en: "Save", fr: "Enregistrer")) {
                         saveRide()
                     }
                     .fontWeight(.semibold)
@@ -118,10 +129,10 @@ struct RegionalRideEntryView: View {
                 destination = nil
             }
             .sensoryFeedback(.success, trigger: saveSuccessTrigger)
-            .alert("未能保存行程", isPresented: $saveFailed) {
-                Button("好", role: .cancel) {}
+            .alert(L10n.t(zh: "未能保存行程", en: "Could Not Save Ride", fr: "Échec de l'enregistrement"), isPresented: $saveFailed) {
+                Button(L10n.t(zh: "好", en: "OK", fr: "OK"), role: .cancel) {}
             } message: {
-                Text(model.storageError ?? "请检查选中的线路和站点。")
+                Text(model.storageError ?? L10n.t(zh: "请检查选中的线路和站点。", en: "Please check the selected line and stations.", fr: "Veuillez vérifier la ligne et les stations sélectionnées."))
             }
         }
     }
@@ -148,11 +159,11 @@ struct RegionalRideEntryView: View {
 
     private var modeSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            sectionHeader("交通方式")
-            Picker("交通方式", selection: $mode) {
-                Text("地铁").tag(AtlasTransport.metro)
-                Text("RER").tag(AtlasTransport.rer)
-                Text("Tramway").tag(AtlasTransport.tram)
+            sectionHeader(L10n.t(zh: "交通方式", en: "TRANSIT MODE", fr: "MODE DE TRANSPORT"))
+            Picker(L10n.t(zh: "交通方式", en: "Transit Mode", fr: "Mode de transport"), selection: $mode) {
+                Text(AtlasTransport.metro.title).tag(AtlasTransport.metro)
+                Text(AtlasTransport.rer.title).tag(AtlasTransport.rer)
+                Text(AtlasTransport.tram.title).tag(AtlasTransport.tram)
             }
             .pickerStyle(.segmented)
         }
@@ -160,7 +171,7 @@ struct RegionalRideEntryView: View {
 
     private var lineSelectionSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionHeader("选择线路")
+            sectionHeader(L10n.t(zh: "选择线路", en: "LINE", fr: "LIGNE"))
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
                     ForEach(availableLines, id: \.self) { id in
@@ -197,7 +208,7 @@ struct RegionalRideEntryView: View {
     private func stationSelectionSection(canSwap: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                sectionHeader("起终点")
+                sectionHeader(L10n.t(zh: "起终点", en: "STATIONS", fr: "STATIONS"))
                 Spacer()
                 if canSwap {
                     Button {
@@ -205,7 +216,7 @@ struct RegionalRideEntryView: View {
                         departure = destination
                         destination = oldDeparture
                     } label: {
-                        Label("互换方向", systemImage: "arrow.up.arrow.down")
+                        Label(L10n.t(zh: "互换方向", en: "Swap", fr: "Inverser"), systemImage: "arrow.up.arrow.down")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(AtlasStyle.accent)
                     }
@@ -215,18 +226,18 @@ struct RegionalRideEntryView: View {
 
             VStack(spacing: 0) {
                 stationButton(
-                    label: "出发站",
+                    label: L10n.t(zh: "出发站", en: "From", fr: "Départ"),
                     value: departure.map(catalogue.stationName),
-                    placeholder: "选择出发站",
+                    placeholder: L10n.t(zh: "选择出发站", en: "Choose departure", fr: "Choisir le départ"),
                     disabled: line == nil
                 ) {
                     pickingRole = .departure
                 }
                 Divider().overlay(AtlasStyle.border)
                 stationButton(
-                    label: "到达站",
+                    label: L10n.t(zh: "到达站", en: "To", fr: "Arrivée"),
                     value: destination.map(catalogue.stationName),
-                    placeholder: "选择到达站",
+                    placeholder: L10n.t(zh: "选择到达站", en: "Choose arrival", fr: "Choisir l'arrivée"),
                     disabled: departure == nil
                 ) {
                     pickingRole = .destination
@@ -248,7 +259,7 @@ struct RegionalRideEntryView: View {
                 Text(label)
                     .font(.subheadline)
                     .foregroundStyle(AtlasStyle.muted)
-                    .frame(width: 56, alignment: .leading)
+                    .frame(width: 60, alignment: .leading)
                 Text(value ?? placeholder)
                     .font(.subheadline.weight(value == nil ? .regular : .semibold))
                     .foregroundStyle(value == nil ? AtlasStyle.muted.opacity(0.7) : .white)
@@ -269,15 +280,19 @@ struct RegionalRideEntryView: View {
 
     private var timeSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            sectionHeader("到达时间（巴黎时间）")
-            DatePicker("到达时间", selection: $arrival, in: ...Date.now)
+            sectionHeader(L10n.t(zh: "到达时间（巴黎时间）", en: "ARRIVAL TIME (PARIS)", fr: "HEURE D'ARRIVÉE (PARIS)"))
+            DatePicker(L10n.t(zh: "到达时间", en: "Arrival", fr: "Arrivée"), selection: $arrival, in: ...Date.now)
                 .environment(\.timeZone, AtlasTime.parisTimeZone)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
                 .atlasCard(radius: 16)
-            Text("出发时间会根据时刻表自动估算。保存后沿途区间会立即点亮。")
-                .font(.caption)
-                .foregroundStyle(AtlasStyle.muted)
+            Text(L10n.t(
+                zh: "出发时间会根据时刻表自动估算。保存后沿途区间会立即点亮。",
+                en: "Departure time is estimated from the timetable. Segments light up immediately after saving.",
+                fr: "L'heure de départ est estimée selon les horaires. Les tronçons s'éclairent dès l'enregistrement."
+            ))
+            .font(.caption)
+            .foregroundStyle(AtlasStyle.muted)
         }
     }
 
@@ -286,15 +301,19 @@ struct RegionalRideEntryView: View {
         let startStr = route.start.date.formatted(Date.FormatStyle().hour().minute().paris)
         let endStr = route.end.date.formatted(Date.FormatStyle().month(.defaultDigits).day(.defaultDigits).hour().minute().paris)
         return VStack(alignment: .leading, spacing: 8) {
-            sectionHeader("路线预览")
+            sectionHeader(L10n.t(zh: "路线预览", en: "ROUTE PREVIEW", fr: "APERÇU DU TRAJET"))
             RideTicketView(
-                status: "手动补记",
-                date: "\(endStr)（约 \(startStr) 出发）",
+                status: L10n.t(zh: "手动补记", en: "Manual Entry", fr: "Saisie manuelle"),
+                date: L10n.t(
+                    zh: "\(endStr)（约 \(startStr) 出发）",
+                    en: "\(endStr) (est. dep. \(startStr))",
+                    fr: "\(endStr) (dép. est. \(startStr))"
+                ),
                 route: catalogue.endpoints(candidate),
                 itinerary: catalogue.itinerary(candidate),
                 mode: AtlasTransport.mode(for: lineID),
                 accentColor: AtlasStyle.color(for: lineID),
-                metadata: "\(AtlasTime.durationText(duration)) · \(candidate.stops.count) 站"
+                metadata: "\(AtlasTime.durationText(duration)) · \(L10n.stops(candidate.stops.count))"
             )
         }
     }
@@ -363,10 +382,14 @@ private struct StationSearchSheet: View {
             .background(AtlasStyle.background.ignoresSafeArea())
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索站点名称")
+            .searchable(
+                text: $query,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: L10n.t(zh: "搜索站点名称", en: "Search station name", fr: "Rechercher une station")
+            )
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
+                    Button(L10n.t(zh: "关闭", en: "Close", fr: "Fermer")) { dismiss() }
                 }
             }
             .overlay {

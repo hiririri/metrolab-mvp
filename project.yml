@@ -24,6 +24,7 @@ targets:
       path: Config/Info.plist
       properties:
         CFBundleDisplayName: MetroScope
+        CFBundleLocalizations: [zh-Hans, en, fr]
         UILaunchScreen: {}
         UIBackgroundModes: [location]
         NSLocationWhenInUseUsageDescription: 记录行程端点以验证地铁路线。

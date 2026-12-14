@@ -43,7 +43,7 @@ struct LineDetailView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Picker("时间范围", selection: $router.period) {
+                        Picker(L10n.t(zh: "时间范围", en: "Time Range", fr: "Période"), selection: $router.period) {
                             Text(RidePeriod.week.mapTitle).tag(RidePeriod.week)
                             Text(RidePeriod.month.mapTitle).tag(RidePeriod.month)
                             Text(RidePeriod.all.mapTitle).tag(RidePeriod.all)
@@ -77,9 +77,12 @@ struct LineDetailView: View {
                         .foregroundStyle(.white)
                 }
                 if let modelName = AtlasStyle.modelName(for: lineID) {
-                    Label("代表车型：\(modelName)", systemImage: "tram")
-                        .font(.subheadline)
-                        .foregroundStyle(AtlasStyle.muted)
+                    Label(
+                        L10n.t(zh: "代表车型：\(modelName)", en: "Rolling stock: \(modelName)", fr: "Matériel : \(modelName)"),
+                        systemImage: "tram"
+                    )
+                    .font(.subheadline)
+                    .foregroundStyle(AtlasStyle.muted)
                 }
             }
             Spacer(minLength: 0)
@@ -93,7 +96,7 @@ struct LineDetailView: View {
             Button {
                 router.openLineOnMap(lineID)
             } label: {
-                Label("在地图中聚焦", systemImage: "map")
+                Label(L10n.t(zh: "在地图中聚焦", en: "Focus on Map", fr: "Voir sur le plan"), systemImage: "map")
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 46)
                     .foregroundStyle(AtlasStyle.canvas)
@@ -104,7 +107,7 @@ struct LineDetailView: View {
             Button {
                 router.presentManualEntry(line: lineID)
             } label: {
-                Label("补记行程", systemImage: "plus")
+                Label(L10n.t(zh: "补记行程", en: "Log Ride", fr: "Ajouter un trajet"), systemImage: "plus")
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 46)
                     .foregroundStyle(.white)
@@ -125,7 +128,7 @@ struct LineDetailView: View {
         let ratio = total > 0 ? Double(lit) / Double(total) : 0
         return VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("线路探索进度")
+                Text(L10n.t(zh: "线路探索进度", en: "LINE COVERAGE", fr: "COUVERTURE DE LA LIGNE"))
                     .font(.system(.caption, design: .monospaced, weight: .semibold))
                     .tracking(1)
                     .foregroundStyle(AtlasStyle.muted)
@@ -139,7 +142,7 @@ struct LineDetailView: View {
                 Text("\(lit) / \(total)")
                     .font(.title2.weight(.semibold).monospacedDigit())
                     .foregroundStyle(.white)
-                Text("个区间已点亮")
+                Text(L10n.t(zh: "个区间已点亮", en: "segments lit", fr: "tronçons éclairés"))
                     .font(.subheadline)
                     .foregroundStyle(AtlasStyle.muted)
                 Spacer()
@@ -160,9 +163,12 @@ struct LineDetailView: View {
             Divider().overlay(AtlasStyle.border)
 
             HStack(spacing: 12) {
-                statCell(value: "\(rideCount)", label: "乘坐次数")
-                statCell(value: rideCount > 0 ? AtlasTime.durationText(duration) : "0 分钟", label: "累计时长")
-                statCell(value: "\(stations)", label: "到访站点")
+                statCell(value: "\(rideCount)", label: L10n.t(zh: "乘坐次数", en: "Rides", fr: "Trajets"))
+                statCell(
+                    value: rideCount > 0 ? AtlasTime.durationText(duration) : L10n.t(zh: "0 分钟", en: "0 min", fr: "0 min"),
+                    label: L10n.t(zh: "累计时长", en: "Total Time", fr: "Durée cumulée")
+                )
+                statCell(value: "\(stations)", label: L10n.t(zh: "到访站点", en: "Stations", fr: "Stations"))
             }
         }
         .padding(18)
@@ -195,7 +201,7 @@ struct LineDetailView: View {
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("区间统计")
+                Text(L10n.t(zh: "区间统计", en: "SEGMENTS", fr: "TRONÇONS"))
                     .font(.system(.caption, design: .monospaced, weight: .semibold))
                     .tracking(1)
                     .foregroundStyle(AtlasStyle.muted)
@@ -203,7 +209,7 @@ struct LineDetailView: View {
                 Spacer()
                 if !lineSegments.isEmpty {
                     NavigationLink(value: AtlasDestination.segmentList(transport: AtlasTransport.mode(for: lineID), line: lineID)) {
-                        Text("全部 \(lineSegments.count) 个 ›")
+                        Text(L10n.t(zh: "全部 \(lineSegments.count) 个 ›", en: "All \(lineSegments.count) ›", fr: "Tous (\(lineSegments.count)) ›"))
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(AtlasStyle.accent)
                     }
@@ -212,7 +218,7 @@ struct LineDetailView: View {
             }
 
             if preview.isEmpty {
-                Text("暂无此线路的区间数据。")
+                Text(L10n.t(zh: "暂无此线路的区间数据。", en: "No segment data for this line.", fr: "Aucune donnée de tronçon pour cette ligne."))
                     .font(.subheadline)
                     .foregroundStyle(AtlasStyle.muted)
                     .padding(16)
@@ -232,7 +238,7 @@ struct LineDetailView: View {
                                     .foregroundStyle(count > 0 ? .white : AtlasStyle.muted)
                                     .lineLimit(1)
                                 Spacer(minLength: 8)
-                                Text("\(count) 次")
+                                Text(L10n.times(count))
                                     .font(.subheadline.weight(.semibold).monospacedDigit())
                                     .foregroundStyle(count > 0 ? AtlasStyle.accent : AtlasStyle.muted)
                                 Image(systemName: "chevron.right")
@@ -258,7 +264,7 @@ struct LineDetailView: View {
     private func recentRidesSection(_ rides: [RideEntry]) -> some View {
         let displayed = Array(rides.prefix(6))
         return VStack(alignment: .leading, spacing: 10) {
-            Text("近期行程")
+            Text(L10n.t(zh: "近期行程", en: "RECENT RIDES", fr: "TRAJETS RÉCENTS"))
                 .font(.system(.caption, design: .monospaced, weight: .semibold))
                 .tracking(1)
                 .foregroundStyle(AtlasStyle.muted)
@@ -266,12 +272,16 @@ struct LineDetailView: View {
 
             if displayed.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("此时间段暂无乘坐记录")
+                    Text(L10n.t(zh: "此时间段暂无乘坐记录", en: "No rides in this period", fr: "Aucun trajet sur cette période"))
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.white)
-                    Text("可切换时间范围，或点击上方「补记行程」添加记录。")
-                        .font(.caption)
-                        .foregroundStyle(AtlasStyle.muted)
+                    Text(L10n.t(
+                        zh: "可切换时间范围，或点击上方「补记行程」添加记录。",
+                        en: "Change the time range or tap Log Ride above to add one.",
+                        fr: "Changez la période ou touchez Ajouter un trajet ci-dessus."
+                    ))
+                    .font(.caption)
+                    .foregroundStyle(AtlasStyle.muted)
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -285,7 +295,7 @@ struct LineDetailView: View {
                         NavigationLink(value: AtlasDestination.ride(entry.id)) {
                             HStack(spacing: 12) {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(candidate.map(catalogue.endpoints) ?? "未知站点")
+                                    Text(candidate.map(catalogue.endpoints) ?? L10n.t(zh: "未知站点", en: "Unknown station", fr: "Station inconnue"))
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundStyle(.white)
                                         .lineLimit(1)

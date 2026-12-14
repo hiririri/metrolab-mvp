@@ -4,26 +4,35 @@ import UIKit
 #endif
 
 enum AtlasPage: String, CaseIterable {
-    case atlas = "Atlas"
-    case fleet = "Fleet"
-    case insights = "Insights"
-    case journal = "Journal"
+    case atlas
+    case fleet
+    case insights
+    case journal
+
+    var title: String {
+        switch self {
+        case .atlas: return L10n.t(zh: "地图", en: "Atlas", fr: "Plan")
+        case .fleet: return L10n.t(zh: "车队", en: "Fleet", fr: "Flotte")
+        case .insights: return L10n.t(zh: "节奏", en: "Insights", fr: "Rythme")
+        case .journal: return L10n.t(zh: "行程", en: "Journal", fr: "Trajets")
+        }
+    }
 
     var icon: String {
         switch self {
-        case .atlas: "map"
-        case .fleet: "tram"
-        case .insights: "chart.bar.xaxis"
-        case .journal: "clock"
+        case .atlas: return "map"
+        case .fleet: return "tram"
+        case .insights: return "chart.bar.xaxis"
+        case .journal: return "clock"
         }
     }
 
     var accessibilityName: String {
         switch self {
-        case .atlas: "地图 Atlas"
-        case .fleet: "车队 Fleet"
-        case .insights: "出行节奏 Insights"
-        case .journal: "行程 Journal"
+        case .atlas: return L10n.t(zh: "地图", en: "Atlas Map", fr: "Plan du réseau")
+        case .fleet: return L10n.t(zh: "我的车队", en: "My Fleet", fr: "Ma flotte")
+        case .insights: return L10n.t(zh: "出行节奏", en: "Travel Insights", fr: "Rythme de trajet")
+        case .journal: return L10n.t(zh: "行程记录", en: "Ride Journal", fr: "Journal des trajets")
         }
     }
 }
@@ -151,7 +160,11 @@ struct AtlasTabBar: View {
                     Button(page.accessibilityName) {
                         commitSelection(page)
                     }
-                    .accessibilityValue(page == .journal && pending > 0 ? "\(pending) 趟待确认" : "")
+                    .accessibilityValue(
+                        page == .journal && pending > 0
+                            ? L10n.t(zh: "\(pending) 趟待确认", en: "\(pending) pending", fr: "\(pending) à confirmer")
+                            : ""
+                    )
                     .accessibilityAddTraits(selection == page ? .isSelected : [])
                 }
             }
@@ -233,7 +246,7 @@ struct AtlasTabBar: View {
                     }
                 }
             if showTitle {
-                Text(page.rawValue)
+                Text(page.title)
                     .font(.system(size: 10, weight: selected ? .semibold : .medium))
             }
         }

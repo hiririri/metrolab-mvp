@@ -36,16 +36,26 @@ struct FleetView: View {
                     filterBar
 
                     if total == 0 {
-                        ContentUnavailableView("暂无线路数据", systemImage: "tram")
+                        ContentUnavailableView(
+                            L10n.t(zh: "暂无线路数据", en: "No Line Data", fr: "Aucune ligne"),
+                            systemImage: "tram"
+                        )
                     } else {
                         let sections = visibleSections(metro: metroLines, rer: rerLines, tram: tramLines, counts: summary.rideCountsByLine)
                         if sections.isEmpty {
                             ContentUnavailableView {
-                                Label("此筛选下暂无已点亮线路", systemImage: "tram")
+                                Label(
+                                    L10n.t(zh: "此筛选下暂无已点亮线路", en: "No Lit Lines Here", fr: "Aucune ligne éclairée"),
+                                    systemImage: "tram"
+                                )
                             } description: {
-                                Text("切换时间范围或关闭「仅看已点亮」查看全部车队。")
+                                Text(L10n.t(
+                                    zh: "切换时间范围或关闭「仅看已点亮」查看全部车队。",
+                                    en: "Change the period or turn off Lit Only to view the full fleet.",
+                                    fr: "Changez la période ou désactivez « Éclairées » pour voir toute la flotte."
+                                ))
                             } actions: {
-                                Button("查看全部线路") {
+                                Button(L10n.t(zh: "查看全部线路", en: "Show All Lines", fr: "Voir toutes les lignes")) {
                                     visitedOnly = false
                                     selectedMode = .all
                                 }
@@ -65,9 +75,13 @@ struct FleetView: View {
                                     segmentCounts: segmentCounts
                                 )
                             }
-                            Text("点按线路查看区间覆盖与近期行程，长按可直达地图。各线路展示代表车型，外观为示意。")
-                                .font(.footnote)
-                                .foregroundStyle(AtlasStyle.muted)
+                            Text(L10n.t(
+                                zh: "点按线路查看区间覆盖与近期行程，长按可直达地图。各线路展示代表车型，外观为示意。",
+                                en: "Tap a line for coverage and recent rides, or long-press to jump to the map. Train illustrations show representative rolling stock.",
+                                fr: "Touchez une ligne pour voir la couverture et les trajets, ou appuyez longuement pour ouvrir le plan. Matériel illustré à titre indicatif."
+                            ))
+                            .font(.footnote)
+                            .foregroundStyle(AtlasStyle.muted)
                         }
                     }
                 }
@@ -93,7 +107,7 @@ struct FleetView: View {
 
             HStack(spacing: 10) {
                 Menu {
-                    Picker("时间范围", selection: $router.period) {
+                    Picker(L10n.t(zh: "时间范围", en: "Time Range", fr: "Période"), selection: $router.period) {
                         Text(RidePeriod.week.mapTitle).tag(RidePeriod.week)
                         Text(RidePeriod.month.mapTitle).tag(RidePeriod.month)
                         Text(RidePeriod.all.mapTitle).tag(RidePeriod.all)
@@ -112,17 +126,20 @@ struct FleetView: View {
                 Button {
                     visitedOnly.toggle()
                 } label: {
-                    Label("仅看已点亮", systemImage: visitedOnly ? "checkmark.circle.fill" : "circle")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(visitedOnly ? AtlasStyle.canvas : .white)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 34)
-                        .background(visitedOnly ? AtlasStyle.accent : AtlasStyle.surface.opacity(0.9), in: Capsule())
-                        .overlay {
-                            if !visitedOnly {
-                                Capsule().strokeBorder(AtlasStyle.border, lineWidth: 1)
-                            }
+                    Label(
+                        L10n.t(zh: "仅看已点亮", en: "Lit Only", fr: "Éclairées"),
+                        systemImage: visitedOnly ? "checkmark.circle.fill" : "circle"
+                    )
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(visitedOnly ? AtlasStyle.canvas : .white)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 34)
+                    .background(visitedOnly ? AtlasStyle.accent : AtlasStyle.surface.opacity(0.9), in: Capsule())
+                    .overlay {
+                        if !visitedOnly {
+                            Capsule().strokeBorder(AtlasStyle.border, lineWidth: 1)
                         }
+                    }
                 }
                 .buttonStyle(.plain)
             }
@@ -137,7 +154,7 @@ struct FleetView: View {
                     Button {
                         selectedMode = mode
                     } label: {
-                        Text(mode == .all ? "全部网络" : mode.rawValue)
+                        Text(mode == .all ? L10n.t(zh: "全部网络", en: "Full Network", fr: "Tout le réseau") : mode.title)
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 14)
                             .frame(minHeight: 36)
@@ -191,13 +208,17 @@ struct FleetView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text(transport.rawValue)
+                Text(transport.title)
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Text("已点亮 \(litCount) / \(allCount)")
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(litCount > 0 ? AtlasStyle.accent : AtlasStyle.muted)
+                Text(L10n.t(
+                    zh: "已点亮 \(litCount) / \(allCount)",
+                    en: "\(litCount) / \(allCount) lit",
+                    fr: "\(litCount) / \(allCount) éclairées"
+                ))
+                .font(.caption.weight(.semibold).monospacedDigit())
+                .foregroundStyle(litCount > 0 ? AtlasStyle.accent : AtlasStyle.muted)
             }
             LazyVGrid(
                 columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 155 : 98), spacing: 10)],
@@ -217,10 +238,10 @@ struct FleetView: View {
                     }
                     .buttonStyle(.plain)
                     .contextMenu {
-                        Button("在地图中聚焦", systemImage: "map") {
+                        Button(L10n.t(zh: "在地图中聚焦", en: "Focus on Map", fr: "Voir sur le plan"), systemImage: "map") {
                             router.openLineOnMap(line.id)
                         }
-                        Button("补记此线路行程", systemImage: "plus") {
+                        Button(L10n.t(zh: "补记此线路行程", en: "Log Ride on Line", fr: "Ajouter un trajet"), systemImage: "plus") {
                             router.presentManualEntry(line: line.id)
                         }
                     }
@@ -230,7 +251,7 @@ struct FleetView: View {
     }
 
     private var title: some View {
-        Text("我的车队")
+        Text(L10n.t(zh: "我的车队", en: "My Fleet", fr: "Ma flotte"))
             .font(.largeTitle.weight(.semibold))
             .accessibilityAddTraits(.isHeader)
     }
@@ -241,7 +262,11 @@ struct FleetView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .atlasGlass(radius: 18)
-            .accessibilityLabel("已点亮 \(visited) 条线路，共 \(total) 条")
+            .accessibilityLabel(L10n.t(
+                zh: "已点亮 \(visited) 条线路，共 \(total) 条",
+                en: "\(visited) of \(total) lines lit",
+                fr: "\(visited) lignes éclairées sur \(total)"
+            ))
     }
 }
 
@@ -305,12 +330,18 @@ private struct FleetLineTile: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(AtlasStyle.displayName(for: line.id))
         .accessibilityValue(accessibilityValue(model: modelName))
-        .accessibilityHint("查看此线路详情")
+        .accessibilityHint(L10n.t(zh: "查看此线路详情", en: "View line details", fr: "Voir les détails de la ligne"))
     }
 
     private func accessibilityValue(model: String?) -> Text {
-        if let model { return Text("\(count) 次乘坐，代表车型 \(model)") }
-        return Text("\(count) 次乘坐")
+        if let model {
+            return Text(L10n.t(
+                zh: "\(count) 次乘坐，代表车型 \(model)",
+                en: "\(L10n.rides(count)), rolling stock \(model)",
+                fr: "\(L10n.rides(count)), matériel \(model)"
+            ))
+        }
+        return Text(L10n.rides(count))
     }
 }
 
@@ -334,7 +365,7 @@ struct AtlasInsightsView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    Text("出行节奏")
+                    Text(L10n.t(zh: "出行节奏", en: "Travel Rhythm", fr: "Rythme de trajet"))
                         .font(.largeTitle.weight(.semibold))
                         .accessibilityAddTraits(.isHeader)
 
@@ -367,10 +398,10 @@ struct AtlasInsightsView: View {
     }
 
     private var periodPicker: some View {
-        Picker("时间范围", selection: $router.period) {
-            Text("7 天").tag(RidePeriod.week)
-            Text("30 天").tag(RidePeriod.month)
-            Text("全部").tag(RidePeriod.all)
+        Picker(L10n.t(zh: "时间范围", en: "Time Range", fr: "Période"), selection: $router.period) {
+            Text(RidePeriod.week.compactTitle).tag(RidePeriod.week)
+            Text(RidePeriod.month.compactTitle).tag(RidePeriod.month)
+            Text(RidePeriod.all.compactTitle).tag(RidePeriod.all)
         }
     }
 
@@ -378,7 +409,7 @@ struct AtlasInsightsView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("已确认行程")
+                    Text(L10n.t(zh: "已确认行程", en: "Confirmed Rides", fr: "Trajets confirmés"))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(AtlasStyle.muted)
                     Text(summary.rideCount, format: .number)
@@ -390,13 +421,21 @@ struct AtlasInsightsView: View {
                 Spacer(minLength: 8)
                 if summary.rideCount > 0 {
                     VStack(alignment: .trailing, spacing: 4) {
-                        Text("平均 \(AtlasTime.durationText(summary.averageDuration))")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.white)
+                        Text(L10n.t(
+                            zh: "平均 \(AtlasTime.durationText(summary.averageDuration))",
+                            en: "Avg \(AtlasTime.durationText(summary.averageDuration))",
+                            fr: "Moy. \(AtlasTime.durationText(summary.averageDuration))"
+                        ))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.white)
                         if summary.transferRideCount > 0 {
-                            Text("含换乘 \(summary.transferRideCount) 次")
-                                .font(.caption)
-                                .foregroundStyle(AtlasStyle.muted)
+                            Text(L10n.t(
+                                zh: "含换乘 \(summary.transferRideCount) 次",
+                                en: "\(summary.transferRideCount) with transfers",
+                                fr: "\(summary.transferRideCount) avec corresp."
+                            ))
+                            .font(.caption)
+                            .foregroundStyle(AtlasStyle.muted)
                         }
                     }
                 }
@@ -407,19 +446,19 @@ struct AtlasInsightsView: View {
 
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                 metric(
-                    "乘车时长",
+                    L10n.t(zh: "乘车时长", en: "Time", fr: "Durée"),
                     value: Text(summary.duration / 3600, format: .number.precision(.fractionLength(1))),
-                    unit: Text(" 小时")
+                    unit: Text(L10n.t(zh: " 小时", en: " h", fr: " h"))
                 )
                 metric(
-                    "覆盖线路",
+                    L10n.t(zh: "覆盖线路", en: "Lines", fr: "Lignes"),
                     value: Text(summary.rideCountsByLine.count, format: .number),
                     unit: Text(" / \(lineCount)")
                 )
                 metric(
-                    "到访车站",
+                    L10n.t(zh: "到访车站", en: "Stations", fr: "Stations"),
                     value: Text(summary.visitedStationCount, format: .number),
-                    unit: Text(" 站")
+                    unit: Text(L10n.t(zh: " 站", en: "", fr: ""))
                 )
             }
         }
@@ -429,15 +468,27 @@ struct AtlasInsightsView: View {
 
     private func emptyInsightCard(hasAnyConfirmed: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(hasAnyConfirmed ? "此时间段暂无已确认行程" : "还没有出行统计数据")
+            Text(hasAnyConfirmed
+                ? L10n.t(zh: "此时间段暂无已确认行程", en: "No confirmed rides in this period", fr: "Aucun trajet confirmé sur cette période")
+                : L10n.t(zh: "还没有出行统计数据", en: "No travel stats yet", fr: "Pas encore de statistiques"))
                 .font(.headline)
                 .foregroundStyle(.white)
-            Text(hasAnyConfirmed ? "切换到「全部」可查看历史统计，或在行程页确认待核对记录。" : "开启自动记录或手动补记行程后，这里会生成你的巴黎通勤节律。")
+            Text(hasAnyConfirmed
+                ? L10n.t(
+                    zh: "切换到「全部」可查看历史统计，或在行程页确认待核对记录。",
+                    en: "Switch to All Time for full history, or confirm pending rides in Journal.",
+                    fr: "Passez sur Tout l'historique ou confirmez vos trajets en attente."
+                )
+                : L10n.t(
+                    zh: "开启自动记录或手动补记行程后，这里会生成你的巴黎通勤节律。",
+                    en: "Enable auto-recording or log a ride to build your Paris transit rhythm.",
+                    fr: "Activez le suivi auto ou ajoutez un trajet pour révéler votre rythme parisien."
+                ))
                 .font(.subheadline)
                 .foregroundStyle(AtlasStyle.muted)
             HStack(spacing: 10) {
                 if hasAnyConfirmed && router.period != .all {
-                    Button("查看全部记录") {
+                    Button(L10n.t(zh: "查看全部记录", en: "View All Time", fr: "Voir tout")) {
                         router.period = .all
                     }
                     .font(.subheadline.weight(.semibold))
@@ -447,7 +498,7 @@ struct AtlasInsightsView: View {
                     .foregroundStyle(AtlasStyle.canvas)
                     .buttonStyle(.plain)
                 } else {
-                    Button("开启自动记录") {
+                    Button(L10n.t(zh: "开启自动记录", en: "Enable Recording", fr: "Activer le suivi")) {
                         router.presentSettings()
                     }
                     .font(.subheadline.weight(.semibold))
@@ -457,7 +508,7 @@ struct AtlasInsightsView: View {
                     .foregroundStyle(AtlasStyle.canvas)
                     .buttonStyle(.plain)
 
-                    Button("补记行程") {
+                    Button(L10n.t(zh: "补记行程", en: "Log Ride", fr: "Ajouter")) {
                         router.presentManualEntry()
                     }
                     .font(.subheadline.weight(.semibold))
@@ -490,7 +541,7 @@ struct AtlasInsightsView: View {
         let total = max(1, items.reduce(0) { $0 + $1.count })
 
         return VStack(alignment: .leading, spacing: 12) {
-            Text("交通方式占比")
+            Text(L10n.t(zh: "交通方式占比", en: "Mode Breakdown", fr: "Répartition par mode"))
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
 
@@ -510,10 +561,10 @@ struct AtlasInsightsView: View {
                 ForEach(items) { item in
                     HStack(spacing: 6) {
                         Circle().fill(item.color).frame(width: 8, height: 8)
-                        Text(item.mode.rawValue)
+                        Text(item.mode.title)
                             .font(.caption.weight(.medium))
                             .foregroundStyle(.white)
-                        Text("\(item.count) 次")
+                        Text(L10n.times(item.count))
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(AtlasStyle.muted)
                     }
@@ -528,24 +579,32 @@ struct AtlasInsightsView: View {
     private func heatmapCard(_ summary: AtlasJourneySummary) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text("乘车时段")
+                Text(L10n.t(zh: "乘车时段", en: "Departure Hours", fr: "Heures de départ"))
                     .font(.title3.bold())
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 if let peak = summary.peakSlot, summary.hourlyCounts[peak] > 0 {
-                    let days = ["一", "二", "三", "四", "五", "六", "日"]
                     let hour = (peak / 7).formatted(.number.precision(.integerLength(2)))
-                    Text("高峰：周\(days[peak % 7]) \(hour):00")
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(AtlasStyle.accent)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(AtlasStyle.accent.opacity(0.14), in: Capsule())
+                    let dayLabel = RideHoursChart.shortDayLabel(for: peak % 7)
+                    Text(L10n.t(
+                        zh: "高峰：周\(dayLabel) \(hour):00",
+                        en: "Peak: \(dayLabel) \(hour):00",
+                        fr: "Pic : \(dayLabel) \(hour)h"
+                    ))
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(AtlasStyle.accent)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(AtlasStyle.accent.opacity(0.14), in: Capsule())
                 }
             }
-            Text("按巴黎当地时间统计出发时段，点按或拖动格子查看精确次数。")
-                .font(.subheadline)
-                .foregroundStyle(AtlasStyle.muted)
+            Text(L10n.t(
+                zh: "按巴黎当地时间统计出发时段，点按或拖动格子查看精确次数。",
+                en: "Departure times in Paris local time. Tap or drag cells to inspect counts.",
+                fr: "Heures locales de Paris. Touchez ou glissez sur la grille pour voir le détail."
+            ))
+            .font(.subheadline)
+            .foregroundStyle(AtlasStyle.muted)
             RideHoursChart(counts: summary.hourlyCounts)
                 .id(router.period)
                 .padding(.top, 4)
@@ -554,7 +613,7 @@ struct AtlasInsightsView: View {
         .atlasCard(radius: 20)
     }
 
-    private func metric(_ label: LocalizedStringKey, value: Text, unit: Text) -> some View {
+    private func metric(_ label: String, value: Text, unit: Text) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 value.font(.title3.weight(.semibold).monospacedDigit())
@@ -575,12 +634,12 @@ struct AtlasInsightsView: View {
         let maxCount = max(1, ranked.first.flatMap { summary.rideCountsByLine[$0] } ?? 1)
 
         return VStack(alignment: .leading, spacing: 10) {
-            Text("常乘线路")
+            Text(L10n.t(zh: "常乘线路", en: "Top Lines", fr: "Lignes favorites"))
                 .font(.title3.bold())
                 .accessibilityAddTraits(.isHeader)
 
             if ranked.isEmpty {
-                Text("此时间段暂无已确认行程。")
+                Text(L10n.t(zh: "此时间段暂无已确认行程。", en: "No confirmed rides in this period.", fr: "Aucun trajet confirmé sur cette période."))
                     .font(.subheadline)
                     .foregroundStyle(AtlasStyle.muted)
                     .padding(16)
@@ -603,7 +662,7 @@ struct AtlasInsightsView: View {
                                             .font(.subheadline.weight(.semibold))
                                             .foregroundStyle(.white)
                                         Spacer(minLength: 4)
-                                        Text("\(count) 次")
+                                        Text(L10n.times(count))
                                             .font(.subheadline.weight(.semibold).monospacedDigit())
                                             .foregroundStyle(AtlasStyle.accent)
                                     }
@@ -626,7 +685,7 @@ struct AtlasInsightsView: View {
                             .frame(minHeight: 58)
                             .contentShape(Rectangle())
                             .accessibilityElement(children: .combine)
-                            .accessibilityHint("查看此线路详情")
+                            .accessibilityHint(L10n.t(zh: "查看此线路详情", en: "View line details", fr: "Voir les détails de la ligne"))
                         }
                         .buttonStyle(.plain)
                         if line != ranked.last {
@@ -643,16 +702,29 @@ struct AtlasInsightsView: View {
 private struct RideHoursChart: View {
     let counts: [Int]
     @State private var selected: Int?
-    private let days = ["一", "二", "三", "四", "五", "六", "日"]
+
+    static func shortDayLabels() -> [String] {
+        switch L10n.current {
+        case .zh: return ["一", "二", "三", "四", "五", "六", "日"]
+        case .en: return ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+        case .fr: return ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"]
+        }
+    }
+
+    static func shortDayLabel(for index: Int) -> String {
+        let labels = shortDayLabels()
+        return labels[min(labels.count - 1, max(0, index))]
+    }
 
     var body: some View {
+        let days = Self.shortDayLabels()
         let active = counts.indices.filter { counts[$0] > 0 }
         VStack(alignment: .leading, spacing: 10) {
             VStack(spacing: 5) {
                 HStack(spacing: 0) {
                     Color.clear.frame(width: 30, height: 1)
-                    ForEach(days, id: \.self) { day in
-                        Text(day).frame(maxWidth: .infinity)
+                    ForEach(days.indices, id: \.self) { index in
+                        Text(days[index]).frame(maxWidth: .infinity)
                     }
                 }
                 HStack(spacing: 0) {
@@ -688,7 +760,7 @@ private struct RideHoursChart: View {
             .accessibilityRepresentation {
                 VStack(alignment: .leading) {
                     if active.isEmpty {
-                        Text("此时间段暂无乘车记录。")
+                        Text(L10n.t(zh: "此时间段暂无乘车记录。", en: "No rides in this period.", fr: "Aucun trajet sur cette période."))
                     }
                     ForEach(active, id: \.self) { slot in
                         detail(slot)
@@ -703,19 +775,19 @@ private struct RideHoursChart: View {
                         .fontWeight(.semibold)
                         .accessibilityHidden(true)
                 } else if active.isEmpty {
-                    Text("此时间段暂无乘车记录。").accessibilityHidden(true)
+                    Text(L10n.t(zh: "此时间段暂无乘车记录。", en: "No rides in this period.", fr: "Aucun trajet sur cette période.")).accessibilityHidden(true)
                 } else {
-                    Text("点按或拖动格子查看精确次数。").accessibilityHidden(true)
+                    Text(L10n.t(zh: "点按或拖动格子查看精确次数。", en: "Tap or drag cells for exact counts.", fr: "Touchez ou glissez pour voir le détail.")).accessibilityHidden(true)
                 }
                 Spacer(minLength: 8)
                 HStack(spacing: 3) {
-                    Text("少").font(.caption2)
+                    Text(L10n.t(zh: "少", en: "Less", fr: "Moins")).font(.caption2)
                     ForEach([0.08, 0.35, 0.65, 1.0], id: \.self) { alpha in
                         RoundedRectangle(cornerRadius: 2)
                             .fill(alpha < 0.1 ? Color.white.opacity(0.08) : AtlasStyle.accent.opacity(alpha))
                             .frame(width: 9, height: 9)
                     }
-                    Text("多").font(.caption2)
+                    Text(L10n.t(zh: "多", en: "More", fr: "Plus")).font(.caption2)
                 }
                 .accessibilityHidden(true)
             }
@@ -758,7 +830,13 @@ private struct RideHoursChart: View {
 
     private func detail(_ slot: Int) -> Text {
         let hour = (slot / 7).formatted(.number.precision(.integerLength(2)))
-        return Text("星期\(days[slot % 7]) \(hour):00 · \(counts[slot]) 次")
+        let day = Self.shortDayLabel(for: slot % 7)
+        let countText = L10n.times(counts[slot])
+        return Text(L10n.t(
+            zh: "星期\(day) \(hour):00 · \(countText)",
+            en: "\(day) \(hour):00 · \(countText)",
+            fr: "\(day) \(hour)h00 · \(countText)"
+        ))
     }
 }
 

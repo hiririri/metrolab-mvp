@@ -110,17 +110,23 @@ final class SegmentCatalogue: ObservableObject {
 
     func endpoints(_ candidate: Candidate) -> String {
         guard let first = candidate.stops.first, let last = candidate.stops.last else {
-            return "未知站点"
+            return L10n.t(zh: "未知站点", en: "Unknown station", fr: "Station inconnue")
         }
         return "\(stationName(first)) → \(stationName(last))"
     }
 
     func itinerary(_ candidate: Candidate) -> String {
-        guard let first = candidate.lines.first else { return "未知线路" }
+        guard let first = candidate.lines.first else {
+            return L10n.t(zh: "未知线路", en: "Unknown line", fr: "Ligne inconnue")
+        }
         var result = [AtlasStyle.displayName(for: first)]
         for index in candidate.lines.indices.dropFirst()
         where candidate.lines[index] != candidate.lines[index - 1] && candidate.stops.indices.contains(index) {
-            result += ["\(stationName(candidate.stops[index])) 换乘", AtlasStyle.displayName(for: candidate.lines[index])]
+            let stopName = stationName(candidate.stops[index])
+            result += [
+                L10n.t(zh: "\(stopName) 换乘", en: "Transfer at \(stopName)", fr: "Corresp. \(stopName)"),
+                AtlasStyle.displayName(for: candidate.lines[index])
+            ]
         }
         return result.joined(separator: " · ")
     }
@@ -182,7 +188,7 @@ struct SegmentDetailView: View {
                 .padding(18)
             }
             .background(AtlasStyle.background.ignoresSafeArea())
-            .navigationTitle("区间详情")
+            .navigationTitle(L10n.t(zh: "区间详情", en: "Segment Details", fr: "Détail du tronçon"))
             .navigationBarTitleDisplayMode(.inline)
         }
     }
@@ -226,7 +232,7 @@ struct SegmentDetailView: View {
 
             HStack {
                 Menu {
-                    Picker("时间范围", selection: $router.period) {
+                    Picker(L10n.t(zh: "时间范围", en: "Time Range", fr: "Période"), selection: $router.period) {
                         Text(RidePeriod.week.mapTitle).tag(RidePeriod.week)
                         Text(RidePeriod.month.mapTitle).tag(RidePeriod.month)
                         Text(RidePeriod.all.mapTitle).tag(RidePeriod.all)
@@ -243,7 +249,7 @@ struct SegmentDetailView: View {
                     Text(total, format: .number)
                         .font(.system(.title, design: .monospaced).weight(.semibold))
                         .foregroundStyle(total > 0 ? AtlasStyle.accent : .white)
-                    Text("次")
+                    Text(L10n.t(zh: "次", en: total == 1 ? "ride" : "rides", fr: "fois"))
                         .font(.subheadline)
                         .foregroundStyle(AtlasStyle.muted)
                 }
@@ -256,7 +262,7 @@ struct SegmentDetailView: View {
     private func directionCard(color: Color, forward: Int, backward: Int) -> some View {
         let sum = max(1, forward + backward)
         return VStack(alignment: .leading, spacing: 12) {
-            Text("分方向统计")
+            Text(L10n.t(zh: "分方向统计", en: "BY DIRECTION", fr: "PAR DIRECTION"))
                 .font(.system(.caption, design: .monospaced, weight: .semibold))
                 .tracking(1)
                 .foregroundStyle(AtlasStyle.muted)
@@ -289,7 +295,7 @@ struct SegmentDetailView: View {
                     .foregroundStyle(.white)
                     .lineLimit(1)
                 Spacer(minLength: 8)
-                Text("\(count) 次")
+                Text(L10n.times(count))
                     .font(.subheadline.weight(.semibold).monospacedDigit())
                     .foregroundStyle(count > 0 ? AtlasStyle.accent : AtlasStyle.muted)
             }
@@ -310,7 +316,7 @@ struct SegmentDetailView: View {
                 Button {
                     onOpenLineDetail(key.line)
                 } label: {
-                    Label("线路详情", systemImage: "tram")
+                    Label(L10n.t(zh: "线路详情", en: "Line Details", fr: "Détails ligne"), systemImage: "tram")
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .foregroundStyle(.white)
@@ -319,7 +325,7 @@ struct SegmentDetailView: View {
                 .buttonStyle(.plain)
             } else {
                 NavigationLink(value: AtlasDestination.lineDetail(key.line)) {
-                    Label("线路详情", systemImage: "tram")
+                    Label(L10n.t(zh: "线路详情", en: "Line Details", fr: "Détails ligne"), systemImage: "tram")
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .foregroundStyle(.white)
@@ -332,7 +338,7 @@ struct SegmentDetailView: View {
                 Button {
                     router.openLineOnMap(key.line, segment: key)
                 } label: {
-                    Label("在地图查看", systemImage: "map")
+                    Label(L10n.t(zh: "在地图查看", en: "Show on Map", fr: "Voir sur le plan"), systemImage: "map")
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .foregroundStyle(AtlasStyle.canvas)
@@ -346,7 +352,7 @@ struct SegmentDetailView: View {
     private func relatedRidesSection(_ rides: [RideEntry]) -> some View {
         let displayed = Array(rides.prefix(10))
         return VStack(alignment: .leading, spacing: 10) {
-            Text("经过此区间的行程")
+            Text(L10n.t(zh: "经过此区间的行程", en: "RIDES ON THIS SEGMENT", fr: "TRAJETS SUR CE TRONÇON"))
                 .font(.system(.caption, design: .monospaced, weight: .semibold))
                 .tracking(1)
                 .foregroundStyle(AtlasStyle.muted)
@@ -354,12 +360,16 @@ struct SegmentDetailView: View {
 
             if displayed.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("此时间段尚未经过该区间")
+                    Text(L10n.t(zh: "此时间段尚未经过该区间", en: "Not ridden in this period", fr: "Non parcouru sur cette période"))
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.white)
-                    Text("乘车点亮后，相关行程记录会展示在这里。")
-                        .font(.caption)
-                        .foregroundStyle(AtlasStyle.muted)
+                    Text(L10n.t(
+                        zh: "乘车点亮后，相关行程记录会展示在这里。",
+                        en: "Matching rides will appear here once you travel this segment.",
+                        fr: "Les trajets correspondants apparaîtront ici dès que vous l'emprunterez."
+                    ))
+                    .font(.caption)
+                    .foregroundStyle(AtlasStyle.muted)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
@@ -396,7 +406,7 @@ struct SegmentDetailView: View {
     private func relatedRideRow(_ entry: RideEntry, candidate: Candidate?) -> some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(candidate.map(catalogue.endpoints) ?? "已记录行程")
+                Text(candidate.map(catalogue.endpoints) ?? L10n.t(zh: "已记录行程", en: "Recorded ride", fr: "Trajet enregistré"))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
@@ -430,14 +440,29 @@ struct SegmentListView: View {
     }
 
     private enum VisitFilter: String, CaseIterable {
-        case all = "全部"
-        case visited = "已点亮"
-        case unvisited = "未乘坐"
+        case all
+        case visited
+        case unvisited
+
+        var title: String {
+            switch self {
+            case .all: return L10n.t(zh: "全部", en: "All", fr: "Tous")
+            case .visited: return L10n.t(zh: "已点亮", en: "Lit", fr: "Éclairés")
+            case .unvisited: return L10n.t(zh: "未乘坐", en: "Unvisited", fr: "Non parcourus")
+            }
+        }
     }
 
     private enum SortOrder: String, CaseIterable {
-        case byLine = "按线路"
-        case byCount = "按次数"
+        case byLine
+        case byCount
+
+        var title: String {
+            switch self {
+            case .byLine: return L10n.t(zh: "按线路", en: "By Line", fr: "Par ligne")
+            case .byCount: return L10n.t(zh: "按次数", en: "By Count", fr: "Par fréquence")
+            }
+        }
     }
 
     @State private var query = ""
@@ -498,13 +523,18 @@ struct SegmentListView: View {
                 .padding(.vertical, 14)
             }
             .background(AtlasStyle.background.ignoresSafeArea())
-            .navigationTitle(initialLine.map { "\(AtlasStyle.displayName(for: $0))区间" } ?? "区间列表")
+            .navigationTitle(
+                initialLine.map {
+                    let name = AtlasStyle.displayName(for: $0)
+                    return L10n.t(zh: "\(name)区间", en: "\(name) Segments", fr: "Tronçons · \(name)")
+                } ?? L10n.t(zh: "区间列表", en: "Segments", fr: "Tronçons")
+            )
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $query, prompt: "搜索站名或线路")
+            .searchable(text: $query, prompt: L10n.t(zh: "搜索站名或线路", en: "Search stations or lines", fr: "Rechercher station ou ligne"))
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Picker("时间范围", selection: $router.period) {
+                        Picker(L10n.t(zh: "时间范围", en: "Time Range", fr: "Période"), selection: $router.period) {
                             Text(RidePeriod.week.mapTitle).tag(RidePeriod.week)
                             Text(RidePeriod.month.mapTitle).tag(RidePeriod.month)
                             Text(RidePeriod.all.mapTitle).tag(RidePeriod.all)
@@ -519,14 +549,20 @@ struct SegmentListView: View {
                     if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         ContentUnavailableView.search
                     } else if totalSegments == 0 {
-                        ContentUnavailableView("暂无区间数据", systemImage: "tram")
+                        ContentUnavailableView(
+                            L10n.t(zh: "暂无区间数据", en: "No Segment Data", fr: "Aucun tronçon"),
+                            systemImage: "tram"
+                        )
                     } else {
                         ContentUnavailableView {
-                            Label("暂无符合筛选条件的区间", systemImage: "line.3.horizontal.decrease.circle")
+                            Label(
+                                L10n.t(zh: "暂无符合筛选条件的区间", en: "No Matching Segments", fr: "Aucun tronçon correspondant"),
+                                systemImage: "line.3.horizontal.decrease.circle"
+                            )
                         } description: {
-                            Text("可切换筛选条件或时间范围查看。")
+                            Text(L10n.t(zh: "可切换筛选条件或时间范围查看。", en: "Try changing the filter or time range.", fr: "Essayez un autre filtre ou une autre période."))
                         } actions: {
-                            Button("显示全部区间") {
+                            Button(L10n.t(zh: "显示全部区间", en: "Show All Segments", fr: "Tout afficher")) {
                                 filter = .all
                             }
                             .buttonStyle(.borderedProminent)
@@ -564,9 +600,13 @@ struct SegmentListView: View {
         let ratio = total > 0 ? Double(lit) / Double(total) : 0
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text("已点亮 \(lit) / \(total) 个区间")
-                    .font(.headline.monospacedDigit())
-                    .foregroundStyle(.white)
+                Text(L10n.t(
+                    zh: "已点亮 \(lit) / \(total) 个区间",
+                    en: "\(lit) / \(total) segments lit",
+                    fr: "\(lit) / \(total) tronçons éclairés"
+                ))
+                .font(.headline.monospacedDigit())
+                .foregroundStyle(.white)
                 Spacer()
                 Text(ratio, format: .percent.precision(.fractionLength(0)))
                     .font(.subheadline.weight(.semibold).monospacedDigit())
@@ -580,9 +620,13 @@ struct SegmentListView: View {
                 }
             }
             .frame(height: 6)
-            Text("时间范围：\(router.period.mapTitle)")
-                .font(.caption)
-                .foregroundStyle(AtlasStyle.muted)
+            Text(L10n.t(
+                zh: "时间范围：\(router.period.mapTitle)",
+                en: "Period: \(router.period.mapTitle)",
+                fr: "Période : \(router.period.mapTitle)"
+            ))
+            .font(.caption)
+            .foregroundStyle(AtlasStyle.muted)
         }
         .padding(16)
         .atlasCard(radius: 18)
@@ -596,7 +640,7 @@ struct SegmentListView: View {
                     Button {
                         filter = option
                     } label: {
-                        Text(option.rawValue)
+                        Text(option.title)
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 12)
                             .frame(minHeight: 34)
@@ -614,13 +658,13 @@ struct SegmentListView: View {
             }
             Spacer(minLength: 4)
             Menu {
-                Picker("排序方式", selection: $sortOrder) {
+                Picker(L10n.t(zh: "排序方式", en: "Sort By", fr: "Trier par"), selection: $sortOrder) {
                     ForEach(SortOrder.allCases, id: \.self) { order in
-                        Text(order.rawValue).tag(order)
+                        Text(order.title).tag(order)
                     }
                 }
             } label: {
-                Label(sortOrder.rawValue, systemImage: "arrow.up.arrow.down")
+                Label(sortOrder.title, systemImage: "arrow.up.arrow.down")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 11)
@@ -682,7 +726,7 @@ struct SegmentListView: View {
                     .foregroundStyle(count > 0 ? .white : AtlasStyle.muted)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 8)
-                Text("\(count) 次")
+                Text(L10n.times(count))
                     .font(.subheadline.weight(.semibold).monospacedDigit())
                     .foregroundStyle(count > 0 ? AtlasStyle.accent : AtlasStyle.muted)
                 Image(systemName: "chevron.right")

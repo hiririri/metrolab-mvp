@@ -5,19 +5,24 @@ import UIKit
 
 struct RecordingSettingsView: View {
     @ObservedObject var model: Recorder
+    @AppStorage(L10n.storageKey) private var appLanguageRaw = AppLanguage.system.rawValue
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+
+    private var selectedLanguage: AppLanguage {
+        AppLanguage(rawValue: appLanguageRaw) ?? .system
+    }
 
     private var statusInfo: (title: String, icon: String, color: Color) {
         switch model.captureState {
         case .active:
-            ("正在自动记录", "record.circle.fill", AtlasStyle.accent)
+            return (L10n.t(zh: "正在自动记录", en: "Auto-Recording Active", fr: "Suivi auto actif"), "record.circle.fill", AtlasStyle.accent)
         case .waiting:
-            ("等待权限授权", "hourglass", Color(red: 112/255, green: 186/255, blue: 248/255))
+            return (L10n.t(zh: "等待权限授权", en: "Waiting for Permissions", fr: "En attente d'autorisation"), "hourglass", Color(red: 112/255, green: 186/255, blue: 248/255))
         case .blocked:
-            ("需要检查权限", "exclamationmark.triangle.fill", AtlasStyle.warning)
+            return (L10n.t(zh: "需要检查权限", en: "Permissions Required", fr: "Autorisations requises"), "exclamationmark.triangle.fill", AtlasStyle.warning)
         case .stopped:
-            ("自动记录已停止", "record.circle", AtlasStyle.muted)
+            return (L10n.t(zh: "自动记录已停止", en: "Auto-Recording Off", fr: "Suivi auto désactivé"), "record.circle", AtlasStyle.muted)
         }
     }
 
@@ -32,6 +37,7 @@ struct RecordingSettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 statusHeroCard
+                languageSection
                 permissionsSection
                 if model.wantsRecording {
                     diagnosticsSection
@@ -46,11 +52,11 @@ struct RecordingSettingsView: View {
             .frame(maxWidth: .infinity)
         }
         .background(AtlasStyle.background.ignoresSafeArea())
-        .navigationTitle("记录设置")
+        .navigationTitle(L10n.t(zh: "记录与设置", en: "Recording & Settings", fr: "Suivi et réglages"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("完成") { dismiss() }
+                Button(L10n.t(zh: "完成", en: "Done", fr: "Terminer")) { dismiss() }
             }
         }
     }
@@ -87,7 +93,9 @@ struct RecordingSettingsView: View {
             Button {
                 model.toggle()
             } label: {
-                Text(model.wantsRecording ? "停止记录" : "开启自动记录")
+                Text(model.wantsRecording
+                    ? L10n.t(zh: "停止记录", en: "Stop Recording", fr: "Arrêter le suivi")
+                    : L10n.t(zh: "开启自动记录", en: "Enable Auto-Recording", fr: "Activer le suivi auto"))
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 46)
                     .foregroundStyle(model.wantsRecording ? .white : AtlasStyle.canvas)
@@ -98,32 +106,79 @@ struct RecordingSettingsView: View {
             }
             .buttonStyle(.plain)
 
-            Text("锁屏采集需要始终定位、精确位置与运动与健身权限。所有行程仅保存在此设备本地。")
-                .font(.caption)
-                .foregroundStyle(AtlasStyle.muted)
+            Text(L10n.t(
+                zh: "锁屏采集需要始终定位、精确位置与运动与健身权限。所有行程仅保存在此设备本地。",
+                en: "Background capture requires Always Location, Precise Location, and Motion & Fitness permissions. All rides stay locally on this device.",
+                fr: "Le suivi en arrière-plan nécessite Localisation Toujours, Position exacte et Mouvements et forme. Toutes vos données restent locales sur cet appareil."
+            ))
+            .font(.caption)
+            .foregroundStyle(AtlasStyle.muted)
         }
         .padding(18)
         .atlasGlass(radius: 24)
     }
 
+    private var languageSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle(L10n.t(zh: "应用语言", en: "APP LANGUAGE", fr: "LANGUE DE L'APP"))
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                ForEach(AppLanguage.allCases) { option in
+                    let isSelected = selectedLanguage == option
+                    Button {
+                        appLanguageRaw = option.rawValue
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text(option.displayName)
+                                .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                                .foregroundStyle(isSelected ? AtlasStyle.canvas : .white)
+                                .lineLimit(1)
+                            Spacer(minLength: 4)
+                            if isSelected {
+                                Image(systemName: "checkmark")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(AtlasStyle.canvas)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 42)
+                        .background(
+                            isSelected ? AtlasStyle.accent : AtlasStyle.surface.opacity(0.86),
+                            in: RoundedRectangle(cornerRadius: 14)
+                        )
+                        .overlay {
+                            if !isSelected {
+                                RoundedRectangle(cornerRadius: 14)
+                                    .strokeBorder(AtlasStyle.border, lineWidth: 1)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                }
+            }
+        }
+    }
+
     private var permissionsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("权限检查")
+            sectionTitle(L10n.t(zh: "权限检查", en: "PERMISSIONS", fr: "AUTORISATIONS"))
             VStack(spacing: 0) {
                 permissionRow(
-                    title: "后台定位",
+                    title: L10n.t(zh: "后台定位", en: "Background Location", fr: "Localisation en arrière-plan"),
                     detail: locationStatusText,
                     ready: model.locationAuthorizationStatus == .authorizedAlways
                 )
                 Divider().overlay(AtlasStyle.border)
                 permissionRow(
-                    title: "精确位置",
-                    detail: model.isFullLocationAccuracy ? "已开启" : "当前为模糊位置",
+                    title: L10n.t(zh: "精确位置", en: "Precise Location", fr: "Position exacte"),
+                    detail: model.isFullLocationAccuracy
+                        ? L10n.t(zh: "已开启", en: "On", fr: "Activée")
+                        : L10n.t(zh: "当前为模糊位置", en: "Approximate", fr: "Approximative"),
                     ready: model.isFullLocationAccuracy
                 )
                 Divider().overlay(AtlasStyle.border)
                 permissionRow(
-                    title: "运动与健身",
+                    title: L10n.t(zh: "运动与健身", en: "Motion & Fitness", fr: "Mouvements et forme"),
                     detail: motionStatusText,
                     ready: model.isMotionAvailable && model.motionAuthorizationStatus == .authorized
                 )
@@ -135,7 +190,7 @@ struct RecordingSettingsView: View {
                     openURL(url)
                 }
             } label: {
-                Label("打开系统设置", systemImage: "gear")
+                Label(L10n.t(zh: "打开系统设置", en: "Open iOS Settings", fr: "Ouvrir Réglages iOS"), systemImage: "gear")
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .foregroundStyle(model.wantsRecording && hasPermissionGap ? AtlasStyle.canvas : .white)
@@ -157,17 +212,17 @@ struct RecordingSettingsView: View {
     private var diagnosticsSection: some View {
         let diagnostics = model.captureDiagnostics
         return VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("本次采集状态")
+            sectionTitle(L10n.t(zh: "本次采集状态", en: "SESSION DIAGNOSTICS", fr: "DIAGNOSTIC DE SESSION"))
             VStack(alignment: .leading, spacing: 12) {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                    diagnosticMetric(value: diagnostics.received.formatted(), label: "定位已接收")
-                    diagnosticMetric(value: diagnostics.accepted.formatted(), label: "定位已采用")
-                    diagnosticMetric(value: diagnostics.suggestions.formatted(), label: "已生成行程")
+                    diagnosticMetric(value: diagnostics.received.formatted(), label: L10n.t(zh: "定位已接收", en: "Fixes Seen", fr: "Points reçus"))
+                    diagnosticMetric(value: diagnostics.accepted.formatted(), label: L10n.t(zh: "定位已采用", en: "Accepted", fr: "Retenus"))
+                    diagnosticMetric(value: diagnostics.suggestions.formatted(), label: L10n.t(zh: "已生成行程", en: "Rides Found", fr: "Trajets créés"))
                 }
                 if let lastFix = diagnostics.lastFix {
                     Divider().overlay(AtlasStyle.border)
                     HStack {
-                        Text("最近一次有效定位")
+                        Text(L10n.t(zh: "最近一次有效定位", en: "Last Valid Fix", fr: "Dernière position valide"))
                             .font(.caption)
                             .foregroundStyle(AtlasStyle.muted)
                         Spacer()
@@ -186,22 +241,36 @@ struct RecordingSettingsView: View {
     private var fieldTestSection: some View {
         let unresolved = MetroMapGeometry.bundled.unresolvedCount
         return VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("技术测试")
+            sectionTitle(L10n.t(zh: "技术测试", en: "FIELD TEST", fr: "TEST TECHNIQUE"))
             VStack(alignment: .leading, spacing: 12) {
                 if unresolved > 0 {
-                    Label("未能唯一匹配轨迹的有向区间：\(unresolved)", systemImage: "info.circle")
-                        .font(.caption)
-                        .foregroundStyle(AtlasStyle.muted)
+                    Label(
+                        L10n.t(
+                            zh: "未能唯一匹配轨迹的有向区间：\(unresolved)",
+                            en: "Directed edges without unique track match: \(unresolved)",
+                            fr: "Tronçons orientés sans tracé unique : \(unresolved)"
+                        ),
+                        systemImage: "info.circle"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(AtlasStyle.muted)
                 }
 
                 Button {
                     model.simulate()
                 } label: {
-                    Label("回放 Bastille → Châtelet（不计入地图）", systemImage: "play.circle")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 42)
-                        .foregroundStyle(AtlasStyle.accent)
-                        .background(AtlasStyle.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
+                    Label(
+                        L10n.t(
+                            zh: "回放 Bastille → Châtelet（不计入地图）",
+                            en: "Replay Bastille → Châtelet (preview only)",
+                            fr: "Rejouer Bastille → Châtelet (aperçu seul)"
+                        ),
+                        systemImage: "play.circle"
+                    )
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 42)
+                    .foregroundStyle(AtlasStyle.accent)
+                    .background(AtlasStyle.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
                 }
                 .buttonStyle(.plain)
 
@@ -237,18 +306,25 @@ struct RecordingSettingsView: View {
 
     private var attributionSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("地图与时刻表数据")
+            sectionTitle(L10n.t(zh: "地图与时刻表数据", en: "MAP & TIMETABLE DATA", fr: "DONNÉES DU RÉSEAU"))
             VStack(alignment: .leading, spacing: 8) {
                 Text("Île-de-France Mobilités")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white)
-                Text("轨迹：Licence Ouverte 2.0 · GTFS：Licence Mobilité")
-                    .font(.caption)
-                    .foregroundStyle(AtlasStyle.muted)
+                Text(L10n.t(
+                    zh: "轨迹：Licence Ouverte 2.0 · GTFS：Licence Mobilité",
+                    en: "Tracks: Licence Ouverte 2.0 · GTFS: Licence Mobilité",
+                    fr: "Tracés : Licence Ouverte 2.0 · GTFS : Licence Mobilité"
+                ))
+                .font(.caption)
+                .foregroundStyle(AtlasStyle.muted)
                 Link(destination: URL(string: "https://data.iledefrance-mobilites.fr/explore/dataset/traces-du-reseau-ferre-idf/")!) {
-                    Label("查看轨迹数据来源", systemImage: "arrow.up.right.square")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(AtlasStyle.accent)
+                    Label(
+                        L10n.t(zh: "查看轨迹数据来源", en: "View Track Data Source", fr: "Voir la source des tracés"),
+                        systemImage: "arrow.up.right.square"
+                    )
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AtlasStyle.accent)
                 }
                 .padding(.top, 2)
             }
@@ -299,23 +375,25 @@ struct RecordingSettingsView: View {
 
     private var locationStatusText: String {
         switch model.locationAuthorizationStatus {
-        case .authorizedAlways: "已允许「始终」"
-        case .authorizedWhenInUse: "仅「使用期间」"
-        case .notDetermined: "尚未请求"
-        case .denied: "已拒绝"
-        case .restricted: "受系统限制"
-        @unknown default: "未知状态"
+        case .authorizedAlways: return L10n.t(zh: "已允许「始终」", en: "Always", fr: "Toujours")
+        case .authorizedWhenInUse: return L10n.t(zh: "仅「使用期间」", en: "While Using", fr: "Lorsque active")
+        case .notDetermined: return L10n.t(zh: "尚未请求", en: "Not Asked", fr: "Non demandée")
+        case .denied: return L10n.t(zh: "已拒绝", en: "Denied", fr: "Refusée")
+        case .restricted: return L10n.t(zh: "受系统限制", en: "Restricted", fr: "Restreinte")
+        @unknown default: return L10n.t(zh: "未知状态", en: "Unknown", fr: "Inconnu")
         }
     }
 
     private var motionStatusText: String {
-        guard model.isMotionAvailable else { return "此设备不支持" }
+        guard model.isMotionAvailable else {
+            return L10n.t(zh: "此设备不支持", en: "Unavailable", fr: "Indisponible")
+        }
         switch model.motionAuthorizationStatus {
-        case .authorized: return "已允许"
-        case .notDetermined: return "尚未请求"
-        case .denied: return "已拒绝"
-        case .restricted: return "受系统限制"
-        @unknown default: return "未知状态"
+        case .authorized: return L10n.t(zh: "已允许", en: "Allowed", fr: "Autorisé")
+        case .notDetermined: return L10n.t(zh: "尚未请求", en: "Not Asked", fr: "Non demandée")
+        case .denied: return L10n.t(zh: "已拒绝", en: "Denied", fr: "Refusée")
+        case .restricted: return L10n.t(zh: "受系统限制", en: "Restricted", fr: "Restreinte")
+        @unknown default: return L10n.t(zh: "未知状态", en: "Unknown", fr: "Inconnu")
         }
     }
 }

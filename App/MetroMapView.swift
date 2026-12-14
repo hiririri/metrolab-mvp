@@ -3,17 +3,17 @@ import SwiftUI
 extension RidePeriod {
     var mapTitle: String {
         switch self {
-        case .week: "最近 7 天"
-        case .month: "最近 30 天"
-        case .all: "全部记录"
+        case .week: return L10n.t(zh: "最近 7 天", en: "Last 7 Days", fr: "7 derniers jours")
+        case .month: return L10n.t(zh: "最近 30 天", en: "Last 30 Days", fr: "30 derniers jours")
+        case .all: return L10n.t(zh: "全部记录", en: "All Time", fr: "Tout l'historique")
         }
     }
 
     var compactTitle: String {
         switch self {
-        case .week: "7 天"
-        case .month: "30 天"
-        case .all: "全部"
+        case .week: return L10n.t(zh: "7 天", en: "7D", fr: "7 j")
+        case .month: return L10n.t(zh: "30 天", en: "30D", fr: "30 j")
+        case .all: return L10n.t(zh: "全部", en: "All", fr: "Tout")
         }
     }
 }
@@ -39,8 +39,8 @@ struct MetroMapView: View {
 
         var id: String {
             switch self {
-            case .layers: "layers"
-            case .details(let keys): "details-\(keys.map { "\($0.line)-\($0.a)-\($0.b)" }.joined(separator: ","))"
+            case .layers: return "layers"
+            case .details(let keys): return "details-\(keys.map { "\($0.line)-\($0.a)-\($0.b)" }.joined(separator: ","))"
             }
         }
     }
@@ -64,16 +64,26 @@ struct MetroMapView: View {
             let directed = SegmentStatistics.directedCounts(entries: model.entries, network: model.network, period: router.period, now: now)
             let rides = confirmedRides(in: router.period, now: now)
 
-            ZStack {
-                map(counts, directed)
-                    .ignoresSafeArea()
+            GeometryReader { geo in
+                let safeTop = geo.safeAreaInsets.top
+                let safeBottom = geo.safeAreaInsets.bottom
+                let topClearance = safeTop + 114
+                let hasExtraDockRow = router.selectedLine != nil || (model.entries.isEmpty && !model.recording)
+                let hasGtfsNotice = router.transport.showsMetro && !model.hasFeed
+                let bottomClearance = safeBottom + 76 + 50 + (hasExtraDockRow ? 52 : 0) + (hasGtfsNotice ? 40 : 0) + 20
 
-                VStack(spacing: 0) {
-                    topChrome(counts: counts, rides: rides.count)
-                    Spacer(minLength: 0)
-                    bottomDock(counts: counts)
+                ZStack {
+                    map(counts, directed, topClearance: topClearance, bottomClearance: bottomClearance)
+                        .ignoresSafeArea()
+
+                    VStack(spacing: 0) {
+                        topChrome(counts: counts, rides: rides.count)
+                        Spacer(minLength: 0)
+                        bottomDock(counts: counts)
+                    }
+                    .padding(.bottom, 76)
                 }
-                .padding(.bottom, 76)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .toolbar(.hidden, for: .navigationBar)
             .sheet(item: $sheet, onDismiss: { router.highlightedSegment = nil }) { activeSheet in
@@ -151,9 +161,18 @@ struct MetroMapView: View {
     }
 
     @ViewBuilder
-    private func map(_ counts: [SegmentKey: Int], _ directed: [DirectedSegmentKey: Int]) -> some View {
+    private func map(
+        _ counts: [SegmentKey: Int],
+        _ directed: [DirectedSegmentKey: Int],
+        topClearance: CGFloat,
+        bottomClearance: CGFloat
+    ) -> some View {
         if (geometry.tracks.isEmpty || !router.transport.showsMetro) && regionalLines.isEmpty {
-            ContentUnavailableView("缺少地铁底图", systemImage: "map", description: Text("可在区间列表查看次数。"))
+            ContentUnavailableView(
+                L10n.t(zh: "缺少地铁底图", en: "Transit Map Unavailable", fr: "Plan indisponible"),
+                systemImage: "map",
+                description: Text(L10n.t(zh: "可在区间列表查看次数。", en: "View segment counts from the segment list.", fr: "Consultez les fréquences dans la liste des tronçons."))
+            )
         } else {
             MetroNetworkCanvas(
                 transport: router.transport,
@@ -166,7 +185,9 @@ struct MetroMapView: View {
                 selected: router.highlightedSegment,
                 visitedOnly: visitedOnly,
                 labelDensity: labelDensity,
-                resetToken: resetToken
+                resetToken: resetToken,
+                topClearance: topClearance,
+                bottomClearance: bottomClearance
             ) { hits in
                 router.highlightedSegment = hits.count == 1 ? hits.first : nil
                 sheet = .details(hits)
@@ -187,9 +208,13 @@ struct MetroMapView: View {
                         .font(.title2.weight(.semibold))
                         .tracking(-0.8)
                         .accessibilityAddTraits(.isHeader)
-                    Text("\(rides) 趟 · 已点亮 \(litLines)/\(totalLines) 线")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(AtlasStyle.muted)
+                    Text(L10n.t(
+                        zh: "\(rides) 趟 · 已点亮 \(litLines)/\(totalLines) 线",
+                        en: "\(L10n.rides(rides)) · \(litLines)/\(totalLines) lines lit",
+                        fr: "\(L10n.rides(rides)) · \(litLines)/\(totalLines) lignes"
+                    ))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(AtlasStyle.muted)
                 }
                 .accessibilityElement(children: .combine)
 
@@ -219,7 +244,7 @@ struct MetroMapView: View {
             Button {
                 sheet = .layers
             } label: {
-                Label("地图图层", systemImage: "slider.horizontal.3")
+                Label(L10n.t(zh: "地图图层", en: "Map Layers", fr: "Calques"), systemImage: "slider.horizontal.3")
                     .font(.system(size: 15, weight: .semibold))
                     .frame(width: 40, height: 40)
                     .contentShape(Rectangle())
@@ -229,7 +254,9 @@ struct MetroMapView: View {
                 router.presentSettings()
             } label: {
                 Label(
-                    model.recording ? "已开启记录，打开记录设置" : "打开记录设置",
+                    model.recording
+                        ? L10n.t(zh: "已开启记录，打开记录设置", en: "Recording active, open settings", fr: "Enregistrement actif, ouvrir les réglages")
+                        : L10n.t(zh: "打开记录设置", en: "Open recording settings", fr: "Ouvrir les réglages"),
                     systemImage: model.recording
                         ? "record.circle.fill"
                         : (model.wantsRecording ? "exclamationmark.circle" : "record.circle")
@@ -247,19 +274,23 @@ struct MetroMapView: View {
         .labelStyle(.iconOnly)
         .buttonStyle(.plain)
         .padding(.horizontal, 4)
-        .atlasGlass(radius: 22)
+        .background {
+            Color.clear
+                .atlasGlass(radius: 22)
+                .allowsHitTesting(false)
+        }
     }
 
     private var transportMenuPill: some View {
         Menu {
-            Picker("交通方式", selection: $router.transport) {
+            Picker(L10n.t(zh: "交通方式", en: "Transit Mode", fr: "Mode de transport"), selection: $router.transport) {
                 ForEach(AtlasTransport.allCases, id: \.self) { type in
-                    Text(type == .all ? "全部线路" : type.rawValue).tag(type)
+                    Text(type.title).tag(type)
                 }
             }
         } label: {
             HStack(spacing: 4) {
-                Text(router.transport == .all ? "全部" : router.transport.rawValue)
+                Text(router.transport.compactTitle)
                 Image(systemName: "chevron.down")
                     .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(AtlasStyle.muted)
@@ -268,14 +299,23 @@ struct MetroMapView: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 12)
             .frame(minHeight: 34)
-            .atlasGlass(radius: 17, interactive: true)
+            .contentShape(Capsule())
+            .background {
+                Color.clear
+                    .atlasGlass(radius: 17)
+                    .allowsHitTesting(false)
+            }
         }
-        .accessibilityLabel("交通方式：\(router.transport.rawValue)")
+        .accessibilityLabel(L10n.t(
+            zh: "交通方式：\(router.transport.title)",
+            en: "Transit mode: \(router.transport.title)",
+            fr: "Mode : \(router.transport.title)"
+        ))
     }
 
     private var periodMenuPill: some View {
         Menu {
-            Picker("时间范围", selection: $router.period) {
+            Picker(L10n.t(zh: "时间范围", en: "Time Range", fr: "Période"), selection: $router.period) {
                 Text(RidePeriod.week.mapTitle).tag(RidePeriod.week)
                 Text(RidePeriod.month.mapTitle).tag(RidePeriod.month)
                 Text(RidePeriod.all.mapTitle).tag(RidePeriod.all)
@@ -291,22 +331,38 @@ struct MetroMapView: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 12)
             .frame(minHeight: 34)
-            .atlasGlass(radius: 17, interactive: true)
+            .contentShape(Capsule())
+            .background {
+                Color.clear
+                    .atlasGlass(radius: 17)
+                    .allowsHitTesting(false)
+            }
         }
-        .accessibilityLabel("时间范围：\(router.period.mapTitle)")
+        .accessibilityLabel(L10n.t(
+            zh: "时间范围：\(router.period.mapTitle)",
+            en: "Time range: \(router.period.mapTitle)",
+            fr: "Période : \(router.period.mapTitle)"
+        ))
     }
 
     private var segmentListPill: some View {
-        NavigationLink(value: AtlasDestination.segmentList(transport: router.transport, line: router.selectedLine)) {
-            Label("区间", systemImage: "list.bullet")
+        Button {
+            router.openSegmentList(transport: router.transport, line: router.selectedLine)
+        } label: {
+            Label(L10n.t(zh: "区间", en: "Segments", fr: "Tronçons"), systemImage: "list.bullet")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.white.opacity(0.92))
                 .padding(.horizontal, 12)
                 .frame(minHeight: 34)
-                .atlasGlass(radius: 17, interactive: true)
+                .contentShape(Capsule())
+                .background {
+                    Color.clear
+                        .atlasGlass(radius: 17)
+                        .allowsHitTesting(false)
+                }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("打开区间列表")
+        .accessibilityLabel(L10n.t(zh: "打开区间列表", en: "Open segment list", fr: "Ouvrir la liste des tronçons"))
     }
 
     private var pendingPill: some View {
@@ -317,16 +373,29 @@ struct MetroMapView: View {
                 Circle()
                     .fill(AtlasStyle.accent)
                     .frame(width: 6, height: 6)
-                Text("\(model.pendingCount) 待确认")
-                    .font(.caption.weight(.semibold).monospacedDigit())
+                Text(L10n.t(
+                    zh: "\(model.pendingCount) 待确认",
+                    en: "\(model.pendingCount) Pending",
+                    fr: "\(model.pendingCount) à confirmer"
+                ))
+                .font(.caption.weight(.semibold).monospacedDigit())
             }
             .foregroundStyle(AtlasStyle.accent)
             .padding(.horizontal, 11)
             .frame(minHeight: 34)
-            .atlasGlass(radius: 17, interactive: true)
+            .contentShape(Capsule())
+            .background {
+                Color.clear
+                    .atlasGlass(radius: 17)
+                    .allowsHitTesting(false)
+            }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("前往确认 \(model.pendingCount) 趟待确认行程")
+        .accessibilityLabel(L10n.t(
+            zh: "前往确认 \(model.pendingCount) 趟待确认行程",
+            en: "Review \(model.pendingCount) pending rides",
+            fr: "Confirmer \(model.pendingCount) trajets en attente"
+        ))
     }
 
     // MARK: - Minimal Bottom Dock
@@ -334,7 +403,7 @@ struct MetroMapView: View {
     private func bottomDock(counts: [SegmentKey: Int]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if router.transport.showsMetro && !model.hasFeed {
-                Label("缺少 GTFS 数据", systemImage: "info.circle")
+                Label(L10n.t(zh: "缺少 GTFS 数据", en: "Missing GTFS data", fr: "Données GTFS manquantes"), systemImage: "info.circle")
                     .font(.caption)
                     .padding(.horizontal, 12)
                     .frame(minHeight: 32)
@@ -356,12 +425,16 @@ struct MetroMapView: View {
 
     private var compactOnboardingPill: some View {
         HStack(spacing: 10) {
-            Text("开启自动记录以点亮巴黎路线")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.white.opacity(0.9))
-                .lineLimit(1)
+            Text(L10n.t(
+                zh: "开启自动记录以点亮巴黎路线",
+                en: "Enable auto-recording to light up Paris lines",
+                fr: "Activez le suivi auto pour éclairer le réseau"
+            ))
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.white.opacity(0.9))
+            .lineLimit(1)
             Spacer(minLength: 4)
-            Button("开启") {
+            Button(L10n.t(zh: "开启", en: "Enable", fr: "Activer")) {
                 router.presentSettings()
             }
             .font(.caption.weight(.semibold))
@@ -374,7 +447,11 @@ struct MetroMapView: View {
         .padding(.leading, 14)
         .padding(.trailing, 7)
         .frame(minHeight: 40)
-        .atlasGlass(radius: 20)
+        .background {
+            Color.clear
+                .atlasGlass(radius: 20)
+                .allowsHitTesting(false)
+        }
     }
 
     private func selectedLinePill(_ lineID: String, counts: [SegmentKey: Int]) -> some View {
@@ -391,8 +468,10 @@ struct MetroMapView: View {
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(AtlasStyle.muted)
             Spacer(minLength: 4)
-            NavigationLink(value: AtlasDestination.lineDetail(lineID)) {
-                Text("详情 ›")
+            Button {
+                router.openLineDetail(lineID)
+            } label: {
+                Text(L10n.t(zh: "详情 ›", en: "Details ›", fr: "Détails ›"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(AtlasStyle.accent)
                     .padding(.horizontal, 9)
@@ -410,12 +489,16 @@ struct MetroMapView: View {
                     .background(Color.white.opacity(0.12), in: Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("退出单线筛选")
+            .accessibilityLabel(L10n.t(zh: "退出单线预览", en: "Exit line preview", fr: "Quitter l'aperçu de ligne"))
         }
         .padding(.leading, 10)
         .padding(.trailing, 7)
         .frame(minHeight: 42)
-        .atlasGlass(radius: 21)
+        .background {
+            Color.clear
+                .atlasGlass(radius: 21)
+                .allowsHitTesting(false)
+        }
     }
 
     private func compactLineStrip(counts: [SegmentKey: Int]) -> some View {
@@ -442,7 +525,9 @@ struct MetroMapView: View {
                         .buttonStyle(.plain)
                         .id(id)
                         .accessibilityLabel(AtlasStyle.displayName(for: id))
-                        .accessibilityValue(isVisited ? "已点亮" : "未点亮")
+                        .accessibilityValue(isVisited
+                            ? L10n.t(zh: "已点亮", en: "Lit", fr: "Éclairée")
+                            : L10n.t(zh: "未点亮", en: "Unvisited", fr: "Non parcourue"))
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
                 }
@@ -452,7 +537,11 @@ struct MetroMapView: View {
             .scrollIndicators(.hidden)
             .frame(height: 50)
             .clipShape(Capsule())
-            .atlasGlass(radius: 25)
+            .background {
+                Color.clear
+                    .atlasGlass(radius: 25)
+                    .allowsHitTesting(false)
+            }
             .sensoryFeedback(.selection, trigger: router.selectedLine)
             .onChange(of: router.selectedLine) { _, next in
                 guard let next else { return }
@@ -575,10 +664,14 @@ private struct MapSegmentSheet: View {
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("此位置包含多条重叠线路，请选择要查看的区间。")
-                                .font(.footnote)
-                                .foregroundStyle(AtlasStyle.muted)
-                                .padding(.bottom, 4)
+                            Text(L10n.t(
+                                zh: "此位置包含多条重叠线路，请选择要查看的区间。",
+                                en: "Multiple overlapping lines here. Choose a segment to inspect.",
+                                fr: "Plusieurs lignes se superposent ici. Choisissez un tronçon."
+                            ))
+                            .font(.footnote)
+                            .foregroundStyle(AtlasStyle.muted)
+                            .padding(.bottom, 4)
 
                             ForEach(hits, id: \.self) { key in
                                 let count = counts[key, default: 0]
@@ -598,7 +691,7 @@ private struct MapSegmentSheet: View {
                                                 .foregroundStyle(AtlasStyle.muted)
                                         }
                                         Spacer()
-                                        Text("\(count) 次")
+                                        Text(L10n.times(count))
                                             .font(.subheadline.weight(.semibold).monospacedDigit())
                                             .foregroundStyle(count > 0 ? AtlasStyle.accent : AtlasStyle.muted)
                                         Image(systemName: "chevron.right")
@@ -614,7 +707,7 @@ private struct MapSegmentSheet: View {
                         .padding(18)
                     }
                     .background(AtlasStyle.background.ignoresSafeArea())
-                    .navigationTitle("选择区间")
+                    .navigationTitle(L10n.t(zh: "选择区间", en: "Select Segment", fr: "Choisir un tronçon"))
                     .navigationBarTitleDisplayMode(.inline)
                 }
             }
@@ -643,7 +736,7 @@ private struct MapSegmentSheet: View {
             }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完成", action: onDismissSheet)
+                    Button(L10n.t(zh: "完成", en: "Done", fr: "Terminer"), action: onDismissSheet)
                 }
             }
         }

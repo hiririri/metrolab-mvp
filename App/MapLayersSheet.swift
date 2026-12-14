@@ -21,11 +21,11 @@ struct MapLayersSheet: View {
                 .padding(20)
             }
             .background(AtlasStyle.background.ignoresSafeArea())
-            .navigationTitle("地图图层")
+            .navigationTitle(L10n.t(zh: "地图图层", en: "Map Layers", fr: "Calques de la carte"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
+                    Button(L10n.t(zh: "完成", en: "Done", fr: "Terminer")) { dismiss() }
                 }
             }
         }
@@ -35,7 +35,7 @@ struct MapLayersSheet: View {
 
     private var modeSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("交通网络")
+            sectionTitle(L10n.t(zh: "交通网络", en: "TRANSIT NETWORK", fr: "RÉSEAU"))
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                 ForEach(AtlasTransport.allCases, id: \.self) { mode in
                     let isSelected = transport == mode
@@ -53,13 +53,17 @@ struct MapLayersSheet: View {
                                         .foregroundStyle(AtlasStyle.accent)
                                 }
                             }
-                            Text(mode == .all ? "全部线路" : mode.rawValue)
+                            Text(mode.title)
                                 .font(.headline)
                                 .foregroundStyle(.white)
-                            Text("已点亮 \(stat.visited) / \(stat.total) 条")
-                                .font(.caption)
-                                .foregroundStyle(AtlasStyle.muted)
-                                .monospacedDigit()
+                            Text(L10n.t(
+                                zh: "已点亮 \(stat.visited) / \(stat.total) 条",
+                                en: "\(stat.visited) / \(stat.total) lit",
+                                fr: "\(stat.visited) / \(stat.total) éclairées"
+                            ))
+                            .font(.caption)
+                            .foregroundStyle(AtlasStyle.muted)
+                            .monospacedDigit()
                         }
                         .padding(14)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -81,19 +85,27 @@ struct MapLayersSheet: View {
 
     private var styleSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("轨迹样式")
+            sectionTitle(L10n.t(zh: "轨迹样式", en: "TRACK STYLE", fr: "STYLE DES TRACÉS"))
             VStack(spacing: 0) {
                 styleOption(
-                    title: "乘坐频率刻度",
-                    subtitle: "1 次虚线 · 2–4 次哑光实线 · 5+ 次加粗双轨",
+                    title: L10n.t(zh: "乘坐频率刻度", en: "Ride Frequency Scale", fr: "Échelle de fréquence"),
+                    subtitle: L10n.t(
+                        zh: "1 次虚线 · 2–4 次哑光实线 · 5+ 次加粗双轨",
+                        en: "1× dashed · 2–4× matte solid · 5+× bold double rail",
+                        fr: "1× pointillé · 2–4× trait mat · 5+× double rail"
+                    ),
                     selected: !visitedOnly
                 ) {
                     visitedOnly = false
                 }
                 Divider().overlay(AtlasStyle.border)
                 styleOption(
-                    title: "探索点亮模式",
-                    subtitle: "统一标记所有乘坐过的区间，突出覆盖进度",
+                    title: L10n.t(zh: "探索点亮模式", en: "Explorer Coverage", fr: "Mode exploration"),
+                    subtitle: L10n.t(
+                        zh: "统一标记所有乘坐过的区间，突出覆盖进度",
+                        en: "Uniform highlight across all ridden segments",
+                        fr: "Met en avant tous les tronçons parcourus"
+                    ),
                     selected: visitedOnly
                 ) {
                     visitedOnly = true
@@ -103,10 +115,10 @@ struct MapLayersSheet: View {
 
             if !visitedOnly {
                 HStack(spacing: 14) {
-                    legendItem("0 次", count: 0)
-                    legendItem("1 次", count: 1)
-                    legendItem("2–4 次", count: 2)
-                    legendItem("5+ 次", count: 5)
+                    legendItem(L10n.t(zh: "0 次", en: "0×", fr: "0×"), count: 0)
+                    legendItem(L10n.t(zh: "1 次", en: "1×", fr: "1×"), count: 1)
+                    legendItem(L10n.t(zh: "2–4 次", en: "2–4×", fr: "2–4×"), count: 2)
+                    legendItem(L10n.t(zh: "5+ 次", en: "5+×", fr: "5+×"), count: 5)
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 14)
@@ -142,10 +154,10 @@ struct MapLayersSheet: View {
 
     private var labelSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("站点标注")
-            Picker("站点标注", selection: $labelDensity) {
+            sectionTitle(L10n.t(zh: "站点标注", en: "STATION LABELS", fr: "NOMS DES STATIONS"))
+            Picker(L10n.t(zh: "站点标注", en: "Station Labels", fr: "Noms des stations"), selection: $labelDensity) {
                 ForEach(AtlasLabelDensity.allCases, id: \.self) { density in
-                    Text(density.rawValue).tag(density)
+                    Text(density.title).tag(density)
                 }
             }
             .pickerStyle(.segmented)
@@ -157,11 +169,14 @@ struct MapLayersSheet: View {
             onResetCamera()
             dismiss()
         } label: {
-            Label("复位地图缩放与视角", systemImage: "scope")
-                .font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 46)
-                .foregroundStyle(.white)
-                .atlasCard(radius: 14)
+            Label(
+                L10n.t(zh: "复位地图缩放与视角", en: "Reset Map Zoom & View", fr: "Réinitialiser la vue"),
+                systemImage: "scope"
+            )
+            .font(.subheadline.weight(.semibold))
+            .frame(maxWidth: .infinity, minHeight: 46)
+            .foregroundStyle(.white)
+            .atlasCard(radius: 14)
         }
         .buttonStyle(.plain)
     }
@@ -199,10 +214,10 @@ struct MapLayersSheet: View {
 
     private func icon(for mode: AtlasTransport) -> String {
         switch mode {
-        case .metro: "m.circle"
-        case .rer: "tram.fill"
-        case .tram: "lightrail"
-        case .all: "map"
+        case .metro: return "m.circle"
+        case .rer: return "tram.fill"
+        case .tram: return "lightrail"
+        case .all: return "map"
         }
     }
 }

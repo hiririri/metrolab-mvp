@@ -1,9 +1,17 @@
 import SwiftUI
 
 enum AtlasLabelDensity: String, CaseIterable, Hashable {
-    case auto = "智能显示"
-    case hubsOnly = "仅主要枢纽"
-    case hidden = "隐藏站名"
+    case auto
+    case hubsOnly
+    case hidden
+
+    var title: String {
+        switch self {
+        case .auto: return L10n.t(zh: "智能显示", en: "Auto", fr: "Auto")
+        case .hubsOnly: return L10n.t(zh: "仅主要枢纽", en: "Major Hubs", fr: "Pôles majeurs")
+        case .hidden: return L10n.t(zh: "隐藏站名", en: "Hidden", fr: "Masqués")
+        }
+    }
 }
 
 enum AtlasDestination: Hashable {
@@ -33,10 +41,10 @@ final class AtlasRouter: ObservableObject {
 
     var isAtRootOfCurrentTab: Bool {
         switch page {
-        case .atlas: atlasPath.isEmpty
-        case .fleet: fleetPath.isEmpty
-        case .insights: insightsPath.isEmpty
-        case .journal: journalPath.isEmpty
+        case .atlas: return atlasPath.isEmpty
+        case .fleet: return fleetPath.isEmpty
+        case .insights: return insightsPath.isEmpty
+        case .journal: return journalPath.isEmpty
         }
     }
 
@@ -59,6 +67,16 @@ final class AtlasRouter: ObservableObject {
         case .journal:
             journalPath.removeAll()
         }
+    }
+
+    func openSegmentList(transport: AtlasTransport, line: String?) {
+        page = .atlas
+        atlasPath.append(.segmentList(transport: transport, line: line))
+    }
+
+    func openLineDetail(_ lineID: String) {
+        page = .atlas
+        atlasPath.append(.lineDetail(lineID))
     }
 
     func openLineOnMap(_ lineID: String, segment: SegmentKey? = nil) {

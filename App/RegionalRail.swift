@@ -1,10 +1,28 @@
 import SwiftUI
 
 enum AtlasTransport: String, CaseIterable {
-    case metro = "地铁"
-    case rer = "RER"
-    case tram = "Tramway"
-    case all = "全部线路"
+    case metro = "metro"
+    case rer = "rer"
+    case tram = "tram"
+    case all = "all"
+
+    var title: String {
+        switch self {
+        case .metro: return L10n.t(zh: "地铁", en: "Metro", fr: "Métro")
+        case .rer: return "RER"
+        case .tram: return L10n.t(zh: "有轨电车", en: "Tramway", fr: "Tramway")
+        case .all: return L10n.t(zh: "全部线路", en: "All Lines", fr: "Toutes les lignes")
+        }
+    }
+
+    var compactTitle: String {
+        switch self {
+        case .metro: return L10n.t(zh: "地铁", en: "Metro", fr: "Métro")
+        case .rer: return "RER"
+        case .tram: return L10n.t(zh: "电车", en: "Tram", fr: "Tram")
+        case .all: return L10n.t(zh: "全部", en: "All", fr: "Tout")
+        }
+    }
 
     var showsMetro: Bool { self == .metro || self == .all }
 
@@ -16,10 +34,10 @@ enum AtlasTransport: String, CaseIterable {
 
     func includes(_ id: String) -> Bool {
         switch self {
-        case .metro: false
-        case .rer: id.hasPrefix("RER ")
-        case .tram: id.hasPrefix("T")
-        case .all: true
+        case .metro: return false
+        case .rer: return id.hasPrefix("RER ")
+        case .tram: return id.hasPrefix("T")
+        case .all: return true
         }
     }
 }

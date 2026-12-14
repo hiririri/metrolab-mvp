@@ -6,6 +6,7 @@ struct MetroScopeApp: App {
     @StateObject private var catalogue: SegmentCatalogue
     @StateObject private var router = AtlasRouter()
     @State private var mountedTabs: Set<AtlasPage> = [.atlas]
+    @AppStorage(L10n.storageKey) private var appLanguageRaw = AppLanguage.system.rawValue
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -14,8 +15,13 @@ struct MetroScopeApp: App {
         _catalogue = StateObject(wrappedValue: SegmentCatalogue(network: recorder.network))
     }
 
+    private var activeLanguage: ResolvedLanguage {
+        (AppLanguage(rawValue: appLanguageRaw) ?? .system).resolved
+    }
+
     var body: some Scene {
         WindowGroup {
+            let language = activeLanguage
             ZStack {
                 tab(.atlas, path: $router.atlasPath) {
                     MetroMapView(model: model, catalogue: catalogue, router: router)
@@ -56,16 +62,26 @@ struct MetroScopeApp: App {
             }
             .tint(AtlasStyle.accent)
             .preferredColorScheme(.dark)
+            .environment(\.locale, language.locale)
+            .environment(\.atlasLanguage, language)
             .sheet(isPresented: $router.presentsSettings) {
                 NavigationStack {
                     RecordingSettingsView(model: model)
                 }
+                .environment(\.locale, language.locale)
+                .environment(\.atlasLanguage, language)
             }
             .sheet(isPresented: $router.presentsManualEntry) {
                 RegionalRideEntryView(model: model, catalogue: catalogue, initialLine: router.manualEntryInitialLine)
+                    .environment(\.locale, language.locale)
+                    .environment(\.atlasLanguage, language)
             }
             .onChange(of: router.page) { _, next in
                 mountedTabs.insert(next)
+            }
+            .onChange(of: appLanguageRaw) { _, _ in
+                model.refreshPermissions()
+                router.objectWillChange.send()
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { model.refreshPermissions() }

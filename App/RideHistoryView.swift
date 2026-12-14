@@ -2,8 +2,12 @@ import SwiftUI
 
 private extension RideEntry {
     var statusLabel: String {
-        if selectedIndex == nil { return "待确认" }
-        return userConfirmed ? "已确认" : "已自动记入"
+        if selectedIndex == nil {
+            return L10n.t(zh: "待确认", en: "Pending", fr: "À confirmer")
+        }
+        return userConfirmed
+            ? L10n.t(zh: "已确认", en: "Confirmed", fr: "Confirmé")
+            : L10n.t(zh: "已自动记入", en: "Auto-logged", fr: "Enregistré auto")
     }
 
     var displayedRoute: Candidate? {
@@ -23,11 +27,21 @@ struct RideHistoryView: View {
     @ObservedObject var router: AtlasRouter
 
     private enum JournalFilter: String, CaseIterable {
-        case all = "全部"
-        case pending = "待确认"
-        case metro = "地铁"
-        case rer = "RER"
-        case tram = "Tramway"
+        case all
+        case pending
+        case metro
+        case rer
+        case tram
+
+        var title: String {
+            switch self {
+            case .all: return L10n.t(zh: "全部", en: "All", fr: "Tous")
+            case .pending: return L10n.t(zh: "待确认", en: "Pending", fr: "À confirmer")
+            case .metro: return L10n.t(zh: "地铁", en: "Metro", fr: "Métro")
+            case .rer: return "RER"
+            case .tram: return "Tramway"
+            }
+        }
     }
 
     @State private var filter: JournalFilter = .all
@@ -60,7 +74,10 @@ struct RideHistoryView: View {
                             row(entry)
                         }
                     } header: {
-                        sectionHeading("待确认 · \(pending.count)", color: AtlasStyle.accent)
+                        sectionHeading(
+                            L10n.t(zh: "待确认 · \(pending.count)", en: "PENDING · \(pending.count)", fr: "À CONFIRMER · \(pending.count)"),
+                            color: AtlasStyle.accent
+                        )
                     }
                 }
 
@@ -80,11 +97,11 @@ struct RideHistoryView: View {
             .frame(maxWidth: .infinity)
         }
         .background { AtlasStyle.background.ignoresSafeArea() }
-        .navigationTitle("行程")
-        .searchable(text: $searchQuery, prompt: "搜索站名或线路")
+        .navigationTitle(L10n.t(zh: "行程", en: "Journal", fr: "Trajets"))
+        .searchable(text: $searchQuery, prompt: L10n.t(zh: "搜索站名或线路", en: "Search stations or lines", fr: "Rechercher station ou ligne"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("补记行程", systemImage: "plus") {
+                Button(L10n.t(zh: "补记行程", en: "Log Ride", fr: "Ajouter"), systemImage: "plus") {
                     router.presentManualEntry()
                 }
             }
@@ -97,14 +114,14 @@ struct RideHistoryView: View {
             applyRouterPendingIntent()
         }
         .confirmationDialog(
-            "删除这条行程？",
+            L10n.t(zh: "删除这条行程？", en: "Delete this ride?", fr: "Supprimer ce trajet ?"),
             isPresented: Binding(
                 get: { pendingDeletion != nil },
                 set: { if !$0 { pendingDeletion = nil } }
             ),
             titleVisibility: .visible
         ) {
-            Button("删除行程", role: .destructive) {
+            Button(L10n.t(zh: "删除行程", en: "Delete Ride", fr: "Supprimer"), role: .destructive) {
                 if let target = pendingDeletion {
                     if !model.delete(target.id) {
                         saveFailed = true
@@ -113,32 +130,38 @@ struct RideHistoryView: View {
                 }
             }
         } message: {
-            Text("对应区间的乘坐次数也会同步更新。")
+            Text(L10n.t(
+                zh: "对应区间的乘坐次数也会同步更新。",
+                en: "Segment counts will update accordingly.",
+                fr: "Les compteurs des tronçons seront mis à jour."
+            ))
         }
-        .alert("未能保存更改", isPresented: $saveFailed) {
-            Button("好", role: .cancel) {}
+        .alert(L10n.t(zh: "未能保存更改", en: "Could Not Save Changes", fr: "Échec de l'enregistrement"), isPresented: $saveFailed) {
+            Button(L10n.t(zh: "好", en: "OK", fr: "OK"), role: .cancel) {}
         } message: {
-            Text(model.storageError ?? "请稍后再试。")
+            Text(model.storageError ?? L10n.t(zh: "请稍后再试。", en: "Please try again later.", fr: "Veuillez réessayer plus tard."))
         }
         .overlay {
             if sorted.isEmpty {
                 ContentUnavailableView {
-                    Label("还没有行程", systemImage: "tram")
+                    Label(L10n.t(zh: "还没有行程", en: "No Rides Yet", fr: "Aucun trajet"), systemImage: "tram")
                         .symbolVariant(.none)
                         .foregroundStyle(AtlasStyle.accent)
                 } description: {
-                    Text(model.recording ? "已开启记录，识别到的行程会显示在这里。" : "开启自动记录，或手动补记一段巴黎轨道交通行程。")
+                    Text(model.recording
+                        ? L10n.t(zh: "已开启记录，识别到的行程会显示在这里。", en: "Recording is active. Detected rides will appear here.", fr: "L'enregistrement est actif. Les trajets détectés apparaîtront ici.")
+                        : L10n.t(zh: "开启自动记录，或手动补记一段巴黎轨道交通行程。", en: "Enable auto-recording or manually log a Paris transit ride.", fr: "Activez le suivi auto ou ajoutez un trajet manuellement."))
                 } actions: {
                     HStack(spacing: 10) {
                         if !model.recording {
-                            Button("开启记录") {
+                            Button(L10n.t(zh: "开启记录", en: "Enable Recording", fr: "Activer le suivi")) {
                                 router.presentSettings()
                             }
                             .buttonStyle(.borderedProminent)
                             .tint(AtlasStyle.accent)
                             .foregroundStyle(AtlasStyle.canvas)
                         }
-                        Button("手动补记") {
+                        Button(L10n.t(zh: "手动补记", en: "Log Ride", fr: "Ajouter")) {
                             router.presentManualEntry()
                         }
                         .buttonStyle(.bordered)
@@ -149,11 +172,14 @@ struct RideHistoryView: View {
                     ContentUnavailableView.search
                 } else {
                     ContentUnavailableView {
-                        Label("此筛选下暂无行程", systemImage: "line.3.horizontal.decrease.circle")
+                        Label(
+                            L10n.t(zh: "此筛选下暂无行程", en: "No Matching Rides", fr: "Aucun trajet correspondant"),
+                            systemImage: "line.3.horizontal.decrease.circle"
+                        )
                     } description: {
-                        Text("切换筛选条件可查看其他行程。")
+                        Text(L10n.t(zh: "切换筛选条件可查看其他行程。", en: "Switch filters to view other rides.", fr: "Changez le filtre pour voir d'autres trajets."))
                     } actions: {
-                        Button("查看全部行程") {
+                        Button(L10n.t(zh: "查看全部行程", en: "Show All Rides", fr: "Voir tous les trajets")) {
                             filter = .all
                         }
                         .buttonStyle(.borderedProminent)
@@ -201,7 +227,9 @@ struct RideHistoryView: View {
             HStack(spacing: 8) {
                 ForEach(JournalFilter.allCases, id: \.self) { option in
                     let selected = filter == option
-                    let label = option == .pending && pendingCount > 0 ? "待确认 (\(pendingCount))" : option.rawValue
+                    let label = option == .pending && pendingCount > 0
+                        ? "\(option.title) (\(pendingCount))"
+                        : option.title
                     Button {
                         filter = option
                     } label: {
@@ -254,7 +282,7 @@ struct RideHistoryView: View {
                             .accessibilityHidden(true)
 
                         VStack(alignment: .leading, spacing: 5) {
-                            Text(route.map(catalogue.endpoints) ?? "未识别出路线")
+                            Text(route.map(catalogue.endpoints) ?? L10n.t(zh: "未识别出路线", en: "Unrecognized route", fr: "Trajet non reconnu"))
                                 .font(.system(.headline, design: .serif))
                                 .foregroundStyle(.white)
                                 .multilineTextAlignment(.leading)
@@ -276,7 +304,7 @@ struct RideHistoryView: View {
                                     .font(.footnote)
                                     .foregroundStyle(AtlasStyle.muted)
                                 if let stopCount = route?.stops.count, stopCount >= 2 {
-                                    Text("· \(stopCount) 站")
+                                    Text("· \(L10n.stops(stopCount))")
                                         .font(.footnote)
                                         .foregroundStyle(AtlasStyle.muted)
                                 }
@@ -293,9 +321,13 @@ struct RideHistoryView: View {
                                         in: Capsule()
                                     )
                                 if isPending && entry.ride.candidates.count > 1 {
-                                    Text("\(entry.ride.candidates.count) 条候选路线")
-                                        .font(.caption2)
-                                        .foregroundStyle(AtlasStyle.accent)
+                                    Text(L10n.t(
+                                        zh: "\(entry.ride.candidates.count) 条候选路线",
+                                        en: "\(entry.ride.candidates.count) route options",
+                                        fr: "\(entry.ride.candidates.count) itinéraires possibles"
+                                    ))
+                                    .font(.caption2)
+                                    .foregroundStyle(AtlasStyle.accent)
                                 }
                             }
                         }
@@ -313,7 +345,7 @@ struct RideHistoryView: View {
                 .buttonStyle(.plain)
 
                 if isPending && entry.ride.candidates.count == 1 {
-                    Button("确认") {
+                    Button(L10n.t(zh: "确认", en: "Confirm", fr: "Valider")) {
                         if model.confirmDefault(entry.id) {
                             confirmFeedback += 1
                         } else {
@@ -326,14 +358,14 @@ struct RideHistoryView: View {
                     .frame(minHeight: 34)
                     .background(AtlasStyle.accent, in: Capsule())
                     .buttonStyle(.plain)
-                    .accessibilityLabel("快速确认此行程")
+                    .accessibilityLabel(L10n.t(zh: "快速确认此行程", en: "Confirm this ride", fr: "Confirmer ce trajet"))
                 }
             }
             .padding(.vertical, 14)
             .frame(minHeight: 56)
             .contextMenu {
                 if isPending && !entry.ride.candidates.isEmpty {
-                    Button("快速确认首选路线", systemImage: "checkmark.circle") {
+                    Button(L10n.t(zh: "快速确认首选路线", en: "Confirm Top Route", fr: "Valider le premier itinéraire"), systemImage: "checkmark.circle") {
                         if model.confirmDefault(entry.id) {
                             confirmFeedback += 1
                         } else {
@@ -342,11 +374,12 @@ struct RideHistoryView: View {
                     }
                 }
                 if let primaryLine = distinctLines.first {
-                    Button("在地图中查看 \(AtlasStyle.displayName(for: primaryLine))", systemImage: "map") {
+                    let lineName = AtlasStyle.displayName(for: primaryLine)
+                    Button(L10n.t(zh: "在地图中查看 \(lineName)", en: "View \(lineName) on Map", fr: "Voir \(lineName) sur le plan"), systemImage: "map") {
                         router.openLineOnMap(primaryLine)
                     }
                 }
-                Button("删除行程", systemImage: "trash", role: .destructive) {
+                Button(L10n.t(zh: "删除行程", en: "Delete Ride", fr: "Supprimer"), systemImage: "trash", role: .destructive) {
                     pendingDeletion = entry
                 }
             }
@@ -401,13 +434,17 @@ struct RideDetailView: View {
                 let duration = max(0, entry.ride.end.date.timeIntervalSince(entry.ride.start.date))
                 let startText = entry.ride.start.date.formatted(Date.FormatStyle().hour().minute().paris)
                 let endText = entry.ride.end.date.formatted(Date.FormatStyle().month(.defaultDigits).day(.defaultDigits).hour().minute().paris)
-                let metadata = previewRoute.map { "\(AtlasTime.durationText(duration)) · \($0.stops.count) 站" } ?? AtlasTime.durationText(duration)
+                let metadata = previewRoute.map { "\(AtlasTime.durationText(duration)) · \(L10n.stops($0.stops.count))" } ?? AtlasTime.durationText(duration)
 
                 VStack(alignment: .leading, spacing: 20) {
                     RideTicketView(
                         status: entry.statusLabel,
-                        date: "\(endText)（\(startText) 出发）",
-                        route: previewRoute.map(catalogue.endpoints) ?? "未识别出路线",
+                        date: L10n.t(
+                            zh: "\(endText)（\(startText) 出发）",
+                            en: "\(endText) (dep. \(startText))",
+                            fr: "\(endText) (dép. \(startText))"
+                        ),
+                        route: previewRoute.map(catalogue.endpoints) ?? L10n.t(zh: "未识别出路线", en: "Unrecognized route", fr: "Trajet non reconnu"),
                         itinerary: previewRoute.map(catalogue.itinerary),
                         mode: primaryLine.map(AtlasTransport.mode(for:)) ?? .metro,
                         accentColor: primaryLine.map(AtlasStyle.color(for:)),
@@ -419,11 +456,12 @@ struct RideDetailView: View {
                     }
 
                     if let primaryLine {
+                        let lineName = AtlasStyle.displayName(for: primaryLine)
                         HStack(spacing: 10) {
                             Button {
                                 router.openLineOnMap(primaryLine)
                             } label: {
-                                Label("在地图查看 \(AtlasStyle.displayName(for: primaryLine))", systemImage: "map")
+                                Label(L10n.t(zh: "在地图查看 \(lineName)", en: "Show \(lineName)", fr: "Voir \(lineName)"), systemImage: "map")
                                     .font(.subheadline.weight(.semibold))
                                     .frame(maxWidth: .infinity, minHeight: 44)
                                     .foregroundStyle(.white)
@@ -432,7 +470,7 @@ struct RideDetailView: View {
                             .buttonStyle(.plain)
 
                             NavigationLink(value: AtlasDestination.lineDetail(primaryLine)) {
-                                Label("线路详情", systemImage: "tram")
+                                Label(L10n.t(zh: "线路详情", en: "Line", fr: "Ligne"), systemImage: "tram")
                                     .font(.subheadline.weight(.semibold))
                                     .padding(.horizontal, 14)
                                     .frame(minHeight: 44)
@@ -448,7 +486,9 @@ struct RideDetailView: View {
                     VStack(spacing: 10) {
                         if !entry.ride.candidates.isEmpty {
                             Button(action: confirmRoute) {
-                                Text(entry.selectedIndex == nil ? "确认此路线" : "更新所选路线")
+                                Text(entry.selectedIndex == nil
+                                    ? L10n.t(zh: "确认此路线", en: "Confirm Route", fr: "Confirmer cet itinéraire")
+                                    : L10n.t(zh: "更新所选路线", en: "Update Route", fr: "Mettre à jour"))
                                     .font(.subheadline.weight(.semibold))
                                     .frame(maxWidth: .infinity, minHeight: 46)
                             }
@@ -462,19 +502,27 @@ struct RideDetailView: View {
                         Button(role: .destructive) {
                             deleting = true
                         } label: {
-                            Text("删除行程")
+                            Text(L10n.t(zh: "删除行程", en: "Delete Ride", fr: "Supprimer le trajet"))
                                 .font(.subheadline.weight(.medium))
                                 .frame(maxWidth: .infinity, minHeight: 44)
                         }
                         .buttonStyle(.bordered)
                         .buttonBorderShape(.capsule)
-                        .confirmationDialog("删除这条行程？", isPresented: $deleting, titleVisibility: .visible) {
-                            Button("删除行程", role: .destructive) {
+                        .confirmationDialog(
+                            L10n.t(zh: "删除这条行程？", en: "Delete this ride?", fr: "Supprimer ce trajet ?"),
+                            isPresented: $deleting,
+                            titleVisibility: .visible
+                        ) {
+                            Button(L10n.t(zh: "删除行程", en: "Delete Ride", fr: "Supprimer"), role: .destructive) {
                                 if model.delete(id) { dismiss() }
                                 else { saveFailed = true }
                             }
                         } message: {
-                            Text("对应区间的乘坐次数也会同步更新。")
+                            Text(L10n.t(
+                                zh: "对应区间的乘坐次数也会同步更新。",
+                                en: "Segment counts will update accordingly.",
+                                fr: "Les compteurs des tronçons seront mis à jour."
+                            ))
                         }
                     }
                 }
@@ -482,8 +530,11 @@ struct RideDetailView: View {
                 .frame(maxWidth: 640, alignment: .leading)
                 .frame(maxWidth: .infinity)
             } else {
-                ContentUnavailableView("行程不存在或已删除", systemImage: "tram")
-                    .padding(.top, 60)
+                ContentUnavailableView(
+                    L10n.t(zh: "行程不存在或已删除", en: "Ride Not Found", fr: "Trajet introuvable"),
+                    systemImage: "tram"
+                )
+                .padding(.top, 60)
             }
         }
         .background { AtlasStyle.background.ignoresSafeArea() }
@@ -497,12 +548,12 @@ struct RideDetailView: View {
             }
         }
         .sensoryFeedback(.success, trigger: confirmTrigger)
-        .navigationTitle("行程详情")
+        .navigationTitle(L10n.t(zh: "行程详情", en: "Ride Details", fr: "Détail du trajet"))
         .navigationBarTitleDisplayMode(.inline)
-        .alert("未能保存更改", isPresented: $saveFailed) {
-            Button("好", role: .cancel) {}
+        .alert(L10n.t(zh: "未能保存更改", en: "Could Not Save Changes", fr: "Échec de l'enregistrement"), isPresented: $saveFailed) {
+            Button(L10n.t(zh: "好", en: "OK", fr: "OK"), role: .cancel) {}
         } message: {
-            Text(model.storageError ?? "请稍后再试。")
+            Text(model.storageError ?? L10n.t(zh: "请稍后再试。", en: "Please try again later.", fr: "Veuillez réessayer plus tard."))
         }
     }
 
@@ -516,15 +567,19 @@ struct RideDetailView: View {
     private func stopTimelineCard(_ candidate: Candidate) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("停靠站点")
+                Text(L10n.t(zh: "停靠站点", en: "STOPS", fr: "ARRÊTS"))
                     .font(.system(.caption, design: .monospaced, weight: .semibold))
                     .tracking(1)
                     .foregroundStyle(AtlasStyle.muted)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Text("共 \(candidate.stops.count) 站")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(AtlasStyle.muted)
+                Text(L10n.t(
+                    zh: "共 \(candidate.stops.count) 站",
+                    en: L10n.stops(candidate.stops.count),
+                    fr: L10n.stops(candidate.stops.count)
+                ))
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(AtlasStyle.muted)
             }
 
             VStack(alignment: .leading, spacing: 0) {
@@ -548,7 +603,7 @@ struct RideDetailView: View {
                                 .overlay {
                                     Circle().strokeBorder(
                                         isFirst || isLast || isTransfer ? Color.white : dotColor,
-                                        lineWidth: isFirst || isLast || isTransfer ? 2 : 2
+                                        lineWidth: 2
                                     )
                                 }
                             Rectangle()
@@ -563,20 +618,21 @@ struct RideDetailView: View {
                                     .font(isFirst || isLast || isTransfer ? .subheadline.weight(.semibold) : .footnote)
                                     .foregroundStyle(isFirst || isLast || isTransfer ? .white : AtlasStyle.muted)
                                 if isFirst {
-                                    Text("上车")
+                                    Text(L10n.t(zh: "上车", en: "Board", fr: "Départ"))
                                         .font(.caption2.weight(.semibold))
                                         .foregroundStyle(AtlasStyle.accent)
                                 } else if isLast {
-                                    Text("下车")
+                                    Text(L10n.t(zh: "下车", en: "Alight", fr: "Arrivée"))
                                         .font(.caption2.weight(.semibold))
                                         .foregroundStyle(AtlasStyle.accent)
                                 }
                             }
                             if isTransfer, let nextLine = outgoingLine {
+                                let nextName = AtlasStyle.displayName(for: nextLine)
                                 HStack(spacing: 6) {
                                     Image(systemName: "arrow.triangle.swap")
                                         .font(.caption2)
-                                    Text("换乘 \(AtlasStyle.displayName(for: nextLine))")
+                                    Text(L10n.t(zh: "换乘 \(nextName)", en: "Transfer to \(nextName)", fr: "Corresp. \(nextName)"))
                                         .font(.caption2.weight(.semibold))
                                 }
                                 .foregroundStyle(AtlasStyle.color(for: nextLine))
@@ -597,19 +653,25 @@ struct RideDetailView: View {
 
     private func candidatesSection(_ entry: RideEntry) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(entry.ride.candidates.count > 1 ? "候选路线（点按切换预览）" : "识别路线")
+            Text(entry.ride.candidates.count > 1
+                ? L10n.t(zh: "候选路线（点按切换预览）", en: "CANDIDATE ROUTES (TAP TO PREVIEW)", fr: "ITINÉRAIRES POSSIBLES (TOUCHER POUR APERÇU)")
+                : L10n.t(zh: "识别路线", en: "MATCHED ROUTE", fr: "ITINÉRAIRE RECONNU"))
                 .font(.system(.caption, design: .monospaced, weight: .semibold))
                 .tracking(1)
                 .foregroundStyle(AtlasStyle.muted)
                 .accessibilityAddTraits(.isHeader)
 
             if entry.ride.candidates.isEmpty {
-                Text("未识别出路线，你可以删除此记录或手动补记。")
-                    .font(.subheadline)
-                    .foregroundStyle(AtlasStyle.muted)
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .atlasCard(radius: 16)
+                Text(L10n.t(
+                    zh: "未识别出路线，你可以删除此记录或手动补记。",
+                    en: "No route matched. You can delete this entry or log it manually.",
+                    fr: "Aucun itinéraire identifié. Supprimez cette entrée ou saisissez-la manuellement."
+                ))
+                .font(.subheadline)
+                .foregroundStyle(AtlasStyle.muted)
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .atlasCard(radius: 16)
             } else {
                 VStack(spacing: 0) {
                     ForEach(entry.ride.candidates.indices, id: \.self) { index in
@@ -623,7 +685,7 @@ struct RideDetailView: View {
                                     Text(catalogue.endpoints(candidate))
                                         .font(.system(.headline, design: .serif))
                                         .foregroundStyle(.white)
-                                    Text("\(catalogue.itinerary(candidate)) · \(candidate.stops.count) 站")
+                                    Text("\(catalogue.itinerary(candidate)) · \(L10n.stops(candidate.stops.count))")
                                         .font(.subheadline)
                                         .foregroundStyle(AtlasStyle.muted)
                                 }
@@ -631,7 +693,7 @@ struct RideDetailView: View {
                                 .contentShape(Rectangle())
                             }
                             .accessibilityAddTraits(isSelected ? .isSelected : [])
-                            .accessibilityHint("预览沿途站点")
+                            .accessibilityHint(L10n.t(zh: "预览沿途站点", en: "Preview stops", fr: "Aperçu des arrêts"))
 
                             if entry.selectedIndex == index {
                                 Image(systemName: "checkmark.circle.fill")
@@ -639,13 +701,19 @@ struct RideDetailView: View {
                                     .foregroundStyle(AtlasStyle.accent)
                                     .accessibilityLabel(entry.statusLabel)
                             } else {
-                                Button(entry.selectedIndex == nil ? "确认" : "改选") {
+                                Button(entry.selectedIndex == nil
+                                    ? L10n.t(zh: "确认", en: "Confirm", fr: "Valider")
+                                    : L10n.t(zh: "改选", en: "Select", fr: "Choisir")) {
                                     saveRoute(index)
                                 }
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(AtlasStyle.accent)
                                 .frame(minWidth: 44, minHeight: 44)
-                                .accessibilityLabel("确认 \(catalogue.itinerary(candidate))")
+                                .accessibilityLabel(L10n.t(
+                                    zh: "确认 \(catalogue.itinerary(candidate))",
+                                    en: "Confirm \(catalogue.itinerary(candidate))",
+                                    fr: "Valider \(catalogue.itinerary(candidate))"
+                                ))
                             }
                         }
                         .buttonStyle(.plain)
