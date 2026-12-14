@@ -27,7 +27,19 @@ struct MetroNetworkCanvas: View {
     }
 
     @State private var camera = Camera()
-    @GestureState private var live: Camera?
+    @State private var live: Camera?
+    @GestureState private var isGestureActive = false
+
+    @State private var dragStartCamera: Camera?
+    @State private var didMoveInGesture = false
+    @State private var isOneHandZoomArmed = false
+    @State private var isOneHandZoomDragging = false
+    @State private var oneHandAnchor = CGPoint.zero
+    @State private var lastTapDate: Date?
+    @State private var lastTapLocation: CGPoint?
+    @State private var pendingSingleTapTask: Task<Void, Never>?
+    @State private var oneHandFeedback = 0
+
     private var current: Camera { live ?? camera }
 
     private var isCameraModified: Bool {
@@ -90,38 +102,51 @@ struct MetroNetworkCanvas: View {
             }
             .background(AtlasStyle.mapBackground)
             .contentShape(Rectangle())
-            .gesture(movement(size))
-            .simultaneousGesture(
-                SpatialTapGesture(count: 2)
-                    .onEnded { tap in
-                        handleDoubleTap(at: tap.location, size: size)
-                    }
-                    .exclusively(before: SpatialTapGesture().onEnded { tap in
-                        let keys = hits(at: tap.location, transform: transform)
-                        if !keys.isEmpty { onHit(keys) }
-                    })
-            )
+            .gesture(mapInteraction(size: size, transform: transform))
+            .sensoryFeedback(.selection, trigger: oneHandFeedback)
             .accessibilityLabel("巴黎交通路网")
-            .accessibilityHint(transport == .metro ? "点按线路或使用区间列表查看各站之间的乘坐次数" : "点按线路或打开区间列表查看相邻站")
+            .accessibilityHint("单指拖动平移，双指捏合或双击后上下滑动缩放，点按线路查看区间次数")
+            .accessibilityAction(named: "放大地图") { zoom(by: 1.6, in: size) }
+            .accessibilityAction(named: "缩小地图") { zoom(by: 1 / 1.6, in: size) }
+            .accessibilityAction(named: "复位地图") { resetCamera() }
             .overlay(alignment: .trailing) {
                 VStack(spacing: 8) {
-                    cameraControl("放大地图", icon: "plus", disabled: current.zoom >= 15.8) {
-                        zoom(by: 1.5, in: size)
+                    if isOneHandZoomDragging {
+                        Text(String(format: "%.1f×", current.zoom))
+                            .font(.caption.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(AtlasStyle.accent)
+                            .padding(.horizontal, 10)
+                            .frame(minHeight: 32)
+                            .atlasGlass(radius: 16)
+                            .transition(.opacity)
+                            .accessibilityHidden(true)
                     }
-                    cameraControl("缩小地图", icon: "minus", disabled: current.zoom <= 1.02) {
-                        zoom(by: 1 / 1.5, in: size)
-                    }
-                    cameraControl("复位地图", icon: "scope", highlighted: isCameraModified, disabled: !isCameraModified) {
-                        resetCamera()
+                    if isCameraModified {
+                        cameraControl("复位地图", icon: "scope", highlighted: true) {
+                            resetCamera()
+                        }
+                        .transition(.scale.combined(with: .opacity))
                     }
                 }
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: isCameraModified)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isOneHandZoomDragging)
                 .padding(.trailing, 14)
             }
             .clipped()
         }
+        .onChange(of: isGestureActive) { _, active in
+            if !active && dragStartCamera != nil {
+                cancelTransientGesture()
+            }
+        }
         .onChange(of: transport) { _, _ in resetCamera() }
         .onChange(of: line) { _, _ in resetCamera() }
         .onChange(of: resetToken) { _, _ in resetCamera() }
+        .onDisappear {
+            pendingSingleTapTask?.cancel()
+            pendingSingleTapTask = nil
+            cancelTransientGesture()
+        }
     }
 
     private var field: Color {
@@ -129,7 +154,18 @@ struct MetroNetworkCanvas: View {
     }
 
     private func resetCamera() {
+        pendingSingleTapTask?.cancel()
+        pendingSingleTapTask = nil
+        cancelTransientGesture()
         applyCamera(Camera())
+    }
+
+    private func cancelTransientGesture() {
+        live = nil
+        dragStartCamera = nil
+        didMoveInGesture = false
+        isOneHandZoomArmed = false
+        isOneHandZoomDragging = false
     }
 
     private func applyCamera(_ next: Camera) {
@@ -140,6 +176,12 @@ struct MetroNetworkCanvas: View {
                 camera = next
             }
         }
+    }
+
+    private func visualCenter(in size: CGSize) -> CGPoint {
+        let insets = viewportInsets(for: size)
+        let centerY = insets.top + (size.height - insets.top - insets.bottom) / 2
+        return CGPoint(x: size.width / 2, y: centerY)
     }
 
     private func clamped(_ target: Camera, in size: CGSize) -> Camera {
@@ -164,58 +206,173 @@ struct MetroNetworkCanvas: View {
         applyCamera(clamped(next, in: size))
     }
 
+    private func zoomed(from base: Camera, factor: CGFloat, around anchor: CGPoint, in size: CGSize) -> Camera {
+        let nextZoom = min(16, max(1, base.zoom * factor))
+        let ratio = nextZoom / base.zoom
+        let center = visualCenter(in: size)
+        let dx = anchor.x - center.x
+        let dy = anchor.y - center.y
+        let raw = Camera(
+            zoom: nextZoom,
+            offset: CGSize(
+                width: base.offset.width * ratio + dx * (1 - ratio),
+                height: base.offset.height * ratio + dy * (1 - ratio)
+            )
+        )
+        return clamped(raw, in: size)
+    }
+
     private func handleDoubleTap(at location: CGPoint, size: CGSize) {
         if camera.zoom >= 2.6 {
             resetCamera()
             return
         }
-        let nextZoom = min(16, camera.zoom * 2.2)
-        let ratio = nextZoom / camera.zoom
-        let dx = location.x - size.width / 2
-        let dy = location.y - size.height / 2
-        let next = Camera(
-            zoom: nextZoom,
-            offset: CGSize(
-                width: camera.offset.width * ratio + dx * (1 - ratio),
-                height: camera.offset.height * ratio + dy * (1 - ratio)
-            )
-        )
-        applyCamera(clamped(next, in: size))
+        applyCamera(zoomed(from: camera, factor: 2.2, around: location, in: size))
     }
 
-    private func cameraControl(_ title: String, icon: String, highlighted: Bool = false, disabled: Bool = false, action: @escaping () -> Void) -> some View {
+    private func cameraControl(_ title: String, icon: String, highlighted: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(highlighted ? AtlasStyle.accent : .white.opacity(disabled ? 0.35 : 0.92))
+                .foregroundStyle(highlighted ? AtlasStyle.accent : .white.opacity(0.92))
                 .frame(width: 44, height: 44)
         }
         .buttonStyle(.plain)
-        .disabled(disabled)
         .atlasGlass(radius: 22)
         .accessibilityLabel(title)
     }
 
-    private func movement(_ size: CGSize) -> some Gesture {
-        let gesture = DragGesture(minimumDistance: 4).simultaneously(with: MagnifyGesture())
-        func updated(_ value: SimultaneousGesture<DragGesture, MagnifyGesture>.Value) -> Camera {
-            let zoom = min(16, max(1, camera.zoom * (value.second?.magnification ?? 1)))
-            let ratio = zoom / camera.zoom
-            let anchor = value.second?.startAnchor ?? .center
-            let delta = value.first?.translation ?? .zero
-            let dx = size.width * (anchor.x - 0.5)
-            let dy = size.height * (anchor.y - 0.5)
-            let raw = Camera(
-                zoom: zoom,
-                offset: CGSize(
-                    width: camera.offset.width * ratio + dx * (1 - ratio) + delta.width,
-                    height: camera.offset.height * ratio + dy * (1 - ratio) + delta.height
-                )
-            )
-            return clamped(raw, in: size)
+    private func mapInteraction(size: CGSize, transform: CGAffineTransform) -> some Gesture {
+        let gesture = DragGesture(minimumDistance: 0).simultaneously(with: MagnifyGesture())
+        return gesture
+            .updating($isGestureActive) { _, state, _ in
+                state = true
+            }
+            .onChanged { value in
+                handleGestureChanged(value, size: size)
+            }
+            .onEnded { value in
+                handleGestureEnded(value, size: size, transform: transform)
+            }
+    }
+
+    private func handleGestureChanged(_ value: SimultaneousGesture<DragGesture, MagnifyGesture>.Value, size: CGSize) {
+        let drag = value.first
+        let pinch = value.second
+
+        if dragStartCamera == nil {
+            dragStartCamera = camera
+            didMoveInGesture = false
+            isOneHandZoomDragging = false
+
+            if pinch == nil, let start = drag?.startLocation, let lastDate = lastTapDate, let lastLoc = lastTapLocation {
+                let withinTime = Date.now.timeIntervalSince(lastDate) <= 0.34
+                let withinDistance = hypot(start.x - lastLoc.x, start.y - lastLoc.y) <= 52
+                if withinTime && withinDistance {
+                    pendingSingleTapTask?.cancel()
+                    pendingSingleTapTask = nil
+                    isOneHandZoomArmed = true
+                    oneHandAnchor = start
+                } else {
+                    isOneHandZoomArmed = false
+                }
+            } else {
+                isOneHandZoomArmed = false
+            }
         }
-        return gesture.updating($live) { value, state, _ in state = updated(value) }
-            .onEnded { value in camera = updated(value) }
+
+        let base = dragStartCamera ?? camera
+
+        if let pinch {
+            pendingSingleTapTask?.cancel()
+            pendingSingleTapTask = nil
+            lastTapDate = nil
+            isOneHandZoomArmed = false
+            isOneHandZoomDragging = false
+            didMoveInGesture = true
+
+            let anchorPoint = CGPoint(x: size.width * pinch.startAnchor.x, y: size.height * pinch.startAnchor.y)
+            var next = zoomed(from: base, factor: pinch.magnification, around: anchorPoint, in: size)
+            let delta = drag?.translation ?? .zero
+            next.offset.width += delta.width
+            next.offset.height += delta.height
+            live = clamped(next, in: size)
+            return
+        }
+
+        guard let drag else { return }
+        let distance = hypot(drag.translation.width, drag.translation.height)
+
+        if isOneHandZoomArmed {
+            guard distance >= 6 || isOneHandZoomDragging else { return }
+            if !isOneHandZoomDragging {
+                isOneHandZoomDragging = true
+                oneHandFeedback += 1
+            }
+            didMoveInGesture = true
+            let factor = CGFloat(pow(2.0, Double(drag.translation.height) / 140.0))
+            live = zoomed(from: base, factor: factor, around: oneHandAnchor, in: size)
+            return
+        }
+
+        guard distance >= 6 || didMoveInGesture else { return }
+        if !didMoveInGesture {
+            didMoveInGesture = true
+            pendingSingleTapTask?.cancel()
+            pendingSingleTapTask = nil
+            lastTapDate = nil
+        }
+
+        let raw = Camera(
+            zoom: base.zoom,
+            offset: CGSize(
+                width: base.offset.width + drag.translation.width,
+                height: base.offset.height + drag.translation.height
+            )
+        )
+        live = clamped(raw, in: size)
+    }
+
+    private func handleGestureEnded(
+        _ value: SimultaneousGesture<DragGesture, MagnifyGesture>.Value,
+        size: CGSize,
+        transform: CGAffineTransform
+    ) {
+        let wasArmed = isOneHandZoomArmed
+        let wasMoved = didMoveInGesture
+        let anchor = oneHandAnchor
+        let finalCamera = live
+        let tapLocation = value.first?.location
+
+        cancelTransientGesture()
+
+        if let finalCamera {
+            camera = finalCamera
+            lastTapDate = nil
+            lastTapLocation = nil
+            return
+        }
+
+        if wasArmed && !wasMoved {
+            lastTapDate = nil
+            lastTapLocation = nil
+            handleDoubleTap(at: anchor, size: size)
+            return
+        }
+
+        if !wasMoved, value.second == nil, let tapLocation {
+            lastTapDate = .now
+            lastTapLocation = tapLocation
+            pendingSingleTapTask?.cancel()
+            pendingSingleTapTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(270))
+                guard !Task.isCancelled else { return }
+                let keys = hits(at: tapLocation, transform: transform)
+                if !keys.isEmpty {
+                    onHit(keys)
+                }
+            }
+        }
     }
 
     private var mapBounds: CGRect {
