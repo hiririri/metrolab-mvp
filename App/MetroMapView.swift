@@ -73,7 +73,7 @@ struct MetroMapView: View {
                     Spacer(minLength: 0)
                     bottomDock(counts: counts)
                 }
-                .padding(.bottom, 8)
+                .padding(.bottom, 76)
             }
             .toolbar(.hidden, for: .navigationBar)
             .sheet(item: $sheet, onDismiss: { router.highlightedSegment = nil }) { activeSheet in

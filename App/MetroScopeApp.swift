@@ -37,14 +37,13 @@ struct MetroScopeApp: App {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+            .overlay(alignment: .bottom) {
                 if router.isAtRootOfCurrentTab {
                     AtlasTabBar(selection: router.page, pending: model.pendingCount) { target in
                         mountedTabs.insert(target)
                         router.selectTab(target)
                     }
                     .padding(.horizontal, 18)
-                    .padding(.top, 4)
                     .padding(.bottom, 6)
                 }
             }
@@ -81,6 +80,7 @@ struct MetroScopeApp: App {
     ) -> some View {
         NavigationStack(path: path) {
             content()
+                .safeAreaPadding(.bottom, tab == .atlas ? 0 : (router.isAtRootOfCurrentTab ? 74 : 0))
                 .navigationDestination(for: AtlasDestination.self) { destination in
                     destinationView(destination)
                 }
