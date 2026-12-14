@@ -100,6 +100,42 @@ struct MapLayersSheet: View {
                 }
             }
             .atlasCard(radius: 16)
+
+            if !visitedOnly {
+                HStack(spacing: 14) {
+                    legendItem("0 次", count: 0)
+                    legendItem("1 次", count: 1)
+                    legendItem("2–4 次", count: 2)
+                    legendItem("5+ 次", count: 5)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .atlasCard(radius: 14)
+            }
+        }
+    }
+
+    private func legendItem(_ title: String, count: Int) -> some View {
+        HStack(spacing: 5) {
+            Canvas { context, size in
+                var path = Path()
+                path.move(to: CGPoint(x: 0, y: size.height / 2))
+                path.addLine(to: CGPoint(x: size.width, y: size.height / 2))
+                context.stroke(
+                    path,
+                    with: .color(count == 0 ? .secondary : AtlasStyle.accent),
+                    style: StrokeStyle(lineWidth: count >= 5 ? 4.5 : 2, lineCap: .round, dash: count == 1 ? [3, 2] : [])
+                )
+                if count >= 5 {
+                    context.stroke(path, with: .color(.white), lineWidth: 1)
+                }
+            }
+            .frame(width: 18, height: 10)
+            .accessibilityHidden(true)
+            Text(verbatim: title)
+                .font(.caption2)
+                .foregroundStyle(AtlasStyle.muted)
         }
     }
 

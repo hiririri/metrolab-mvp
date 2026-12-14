@@ -8,6 +8,14 @@ extension RidePeriod {
         case .all: "全部记录"
         }
     }
+
+    var compactTitle: String {
+        switch self {
+        case .week: "7 天"
+        case .month: "30 天"
+        case .all: "全部"
+        }
+    }
 }
 
 struct MetroMapView: View {
@@ -22,7 +30,6 @@ struct MetroMapView: View {
     @State private var sheet: MapSheet?
     @State private var refreshDate = Date.now
 
-    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -57,30 +64,16 @@ struct MetroMapView: View {
             let directed = SegmentStatistics.directedCounts(entries: model.entries, network: model.network, period: router.period, now: now)
             let rides = confirmedRides(in: router.period, now: now)
 
-            GeometryReader { proxy in
-                let scrollControls = proxy.size.height < 420 || typeSize.isAccessibilitySize
-                Group {
-                    if scrollControls {
-                        ScrollView {
-                            VStack(spacing: 0) {
-                                header(counts: counts, rides: rides.count)
-                                Spacer(minLength: 180)
-                                footer(counts, rides: rides)
-                            }
-                        }
-                    } else {
-                        VStack(spacing: 0) {
-                            header(counts: counts, rides: rides.count)
-                            Spacer(minLength: 0)
-                            footer(counts, rides: rides)
-                        }
-                    }
+            ZStack {
+                map(counts, directed)
+                    .ignoresSafeArea()
+
+                VStack(spacing: 0) {
+                    topChrome(counts: counts, rides: rides.count)
+                    Spacer(minLength: 0)
+                    bottomDock(counts: counts)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background {
-                    map(counts, directed)
-                        .ignoresSafeArea(.container, edges: .top)
-                }
+                .padding(.bottom, 74)
             }
             .toolbar(.hidden, for: .navigationBar)
             .sheet(item: $sheet, onDismiss: { router.highlightedSegment = nil }) { activeSheet in
@@ -181,139 +174,106 @@ struct MetroMapView: View {
         }
     }
 
-    private func header(counts: [SegmentKey: Int], rides: Int) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    wordmark.fixedSize(horizontal: true, vertical: false)
-                    Spacer(minLength: 4)
-                    headerActions
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    wordmark
-                    headerActions
-                }
-            }
-            if typeSize.isAccessibilitySize {
-                transportMenu
-            } else {
-                transportPicker.pickerStyle(.segmented)
-            }
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top) {
-                    summary(counts, rides)
-                    Spacer()
-                    VStack(alignment: .trailing, spacing: 6) {
-                        periodMenu
-                        if model.pendingCount > 0 {
-                            pendingChip
-                        }
-                    }
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    summary(counts, rides)
-                    HStack(spacing: 8) {
-                        periodMenu
-                        if model.pendingCount > 0 {
-                            pendingChip
-                        }
-                    }
-                }
-            }
-        }
-        .padding(.horizontal, 18)
-        .padding(.top, 8)
-    }
+    // MARK: - Minimal Floating Top Chrome
 
-    private var wordmark: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text("PARIS MÉTRO / JOURNEY ATLAS")
-                .font(.caption2.weight(.semibold)).tracking(1.6).foregroundStyle(AtlasStyle.muted)
-            Text("metroscope\(Text(".").foregroundStyle(AtlasStyle.accent))")
-                .font(.largeTitle.weight(.semibold)).tracking(-1.4)
-                .accessibilityAddTraits(.isHeader)
+    private func topChrome(counts: [SegmentKey: Int], rides: Int) -> some View {
+        let totalLines = (router.transport.showsMetro ? geometry.lines.count : 0) + regionalLines.count
+        let litLines = Set(counts.keys.map(\.line).filter(showsLine)).count
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("metroscope\(Text(".").foregroundStyle(AtlasStyle.accent))")
+                        .font(.title2.weight(.semibold))
+                        .tracking(-0.8)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("\(rides) 趟 · 已点亮 \(litLines)/\(totalLines) 线")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(AtlasStyle.muted)
+                }
+                .accessibilityElement(children: .combine)
+
+                Spacer(minLength: 4)
+
+                headerActions
+            }
+
+            ScrollView(.horizontal) {
+                HStack(spacing: 7) {
+                    transportMenuPill
+                    periodMenuPill
+                    segmentListPill
+                    if model.pendingCount > 0 {
+                        pendingPill
+                    }
+                }
+            }
+            .scrollIndicators(.hidden)
         }
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
     }
 
     private var headerActions: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 2) {
             Button {
                 sheet = .layers
             } label: {
-                Label("地图图层", systemImage: "square.3.layers.3d")
-                    .frame(width: 44, height: 44)
+                Label("地图图层", systemImage: "slider.horizontal.3")
+                    .font(.system(size: 15, weight: .semibold))
+                    .frame(width: 40, height: 40)
                     .contentShape(Rectangle())
             }
-            recordingButton
+
+            Button {
+                router.presentSettings()
+            } label: {
+                Label(
+                    model.recording ? "已开启记录，打开记录设置" : "打开记录设置",
+                    systemImage: model.recording
+                        ? "record.circle.fill"
+                        : (model.wantsRecording ? "exclamationmark.circle" : "record.circle")
+                )
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(
+                    model.recording
+                        ? AtlasStyle.accent
+                        : (model.wantsRecording ? AtlasStyle.warning : .white)
+                )
+                .frame(width: 40, height: 40)
+                .contentShape(Rectangle())
+            }
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.plain)
         .padding(.horizontal, 4)
-        .atlasGlass(radius: 24)
+        .atlasGlass(radius: 22, interactive: true)
     }
 
-    private var pendingChip: some View {
-        Button {
-            router.openJournal(pendingOnly: true)
-        } label: {
-            HStack(spacing: 5) {
-                Circle()
-                    .fill(AtlasStyle.accent)
-                    .frame(width: 7, height: 7)
-                Text("\(model.pendingCount) 趟待确认")
-                    .font(.caption.weight(.semibold))
-                Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.bold))
+    private var transportMenuPill: some View {
+        Menu {
+            Picker("交通方式", selection: $router.transport) {
+                ForEach(AtlasTransport.allCases, id: \.self) { type in
+                    Text(type == .all ? "全部线路" : type.rawValue).tag(type)
+                }
             }
-            .foregroundStyle(AtlasStyle.accent)
-            .padding(.horizontal, 11)
-            .frame(minHeight: 34)
-            .atlasGlass(radius: 17)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("前往确认 \(model.pendingCount) 趟待确认行程")
-    }
-
-    private func summary(_ counts: [SegmentKey: Int], _ rides: Int) -> some View {
-        let totalLines = (router.transport.showsMetro ? geometry.lines.count : 0) + regionalLines.count
-        let litLines = Set(counts.keys.map(\.line).filter(showsLine)).count
-        return VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text(rides, format: .number)
-                    .font(.system(.largeTitle, design: .monospaced).weight(.medium))
-                Text("趟行程")
-                    .font(.subheadline)
+        } label: {
+            HStack(spacing: 4) {
+                Text(router.transport == .all ? "全部" : router.transport.rawValue)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(AtlasStyle.muted)
             }
-            Text("已点亮 \(litLines) / \(totalLines) 条线路")
-                .font(.caption)
-                .foregroundStyle(AtlasStyle.muted)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var transportPicker: some View {
-        Picker("交通方式", selection: $router.transport) {
-            ForEach(AtlasTransport.allCases, id: \.self) { type in
-                Text(type == .all ? "全部" : type.rawValue).tag(type)
-            }
-        }
-    }
-
-    private var transportMenu: some View {
-        Menu {
-            transportPicker
-        } label: {
-            Label(router.transport.rawValue, systemImage: "tram")
-                .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 12)
-                .frame(minHeight: 44)
-                .atlasGlass()
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 34)
+            .atlasGlass(radius: 17, interactive: true)
         }
         .accessibilityLabel("交通方式：\(router.transport.rawValue)")
     }
 
-    private var periodMenu: some View {
+    private var periodMenuPill: some View {
         Menu {
             Picker("时间范围", selection: $router.period) {
                 Text(RidePeriod.week.mapTitle).tag(RidePeriod.week)
@@ -321,215 +281,173 @@ struct MetroMapView: View {
                 Text(RidePeriod.all.mapTitle).tag(RidePeriod.all)
             }
         } label: {
-            Label(router.period.mapTitle, systemImage: "calendar")
-                .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 13)
-                .frame(minHeight: 44)
-                .atlasGlass(radius: 22)
-        }
-    }
-
-    private var recordingButton: some View {
-        Button {
-            router.presentSettings()
-        } label: {
-            ZStack(alignment: .topTrailing) {
-                Label(
-                    model.recording ? "已开启记录，打开记录设置" : "打开记录设置",
-                    systemImage: model.recording
-                        ? "record.circle.fill"
-                        : (model.wantsRecording ? "exclamationmark.circle" : "record.circle")
-                )
-                .foregroundStyle(
-                    model.recording
-                        ? AtlasStyle.accent
-                        : (model.wantsRecording ? AtlasStyle.warning : .white)
-                )
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+            HStack(spacing: 5) {
+                Image(systemName: "calendar")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(AtlasStyle.accent)
+                Text(router.period.compactTitle)
             }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 34)
+            .atlasGlass(radius: 17, interactive: true)
         }
+        .accessibilityLabel("时间范围：\(router.period.mapTitle)")
     }
 
-    private func footer(_ counts: [SegmentKey: Int], rides: [RideEntry]) -> some View {
+    private var segmentListPill: some View {
+        NavigationLink(value: AtlasDestination.segmentList(transport: router.transport, line: router.selectedLine)) {
+            Label("区间", systemImage: "list.bullet")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.92))
+                .padding(.horizontal, 12)
+                .frame(minHeight: 34)
+                .atlasGlass(radius: 17, interactive: true)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("打开区间列表")
+    }
+
+    private var pendingPill: some View {
+        Button {
+            router.openJournal(pendingOnly: true)
+        } label: {
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(AtlasStyle.accent)
+                    .frame(width: 6, height: 6)
+                Text("\(model.pendingCount) 待确认")
+                    .font(.caption.weight(.semibold).monospacedDigit())
+            }
+            .foregroundStyle(AtlasStyle.accent)
+            .padding(.horizontal, 11)
+            .frame(minHeight: 34)
+            .atlasGlass(radius: 17, interactive: true)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("前往确认 \(model.pendingCount) 趟待确认行程")
+    }
+
+    // MARK: - Minimal Bottom Dock
+
+    private func bottomDock(counts: [SegmentKey: Int]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if router.transport.showsMetro && !model.hasFeed {
-                Label("缺少用于推断和点亮的 GTFS 数据", systemImage: "info.circle")
-                    .font(.footnote)
+                Label("缺少 GTFS 数据", systemImage: "info.circle")
+                    .font(.caption)
                     .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .atlasGlass(radius: 14)
+                    .frame(minHeight: 32)
+                    .atlasGlass(radius: 16)
             }
 
             if let selectedLine = router.selectedLine {
-                selectedLineCard(selectedLine, counts: counts)
+                selectedLinePill(selectedLine, counts: counts)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if model.entries.isEmpty && !model.recording {
-                onboardingBanner
-            } else if rides.isEmpty {
-                emptyPeriodBanner
+                compactOnboardingPill
             }
 
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    trackLegend
-                    segmentLink
-                    Spacer(minLength: 0)
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    trackLegend
-                    segmentLink
-                }
-            }
-
-            lineCarousel(counts: counts)
-
-            if let latest = rides.max(by: { $0.ride.end.date < $1.ride.end.date }),
-               let selected = latest.selectedIndex, latest.ride.candidates.indices.contains(selected) {
-                latestRideCard(latest, route: latest.ride.candidates[selected])
-            }
+            compactLineStrip(counts: counts)
         }
-        .padding(.horizontal, 14)
-        .padding(.bottom, 6)
+        .padding(.horizontal, 16)
+        .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.8), value: router.selectedLine)
     }
 
-    private var onboardingBanner: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("开始记录巴黎出行")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                Text("开启后台定位自动识别，或手动补记行程。")
-                    .font(.caption)
-                    .foregroundStyle(AtlasStyle.muted)
-            }
+    private var compactOnboardingPill: some View {
+        HStack(spacing: 10) {
+            Text("开启自动记录以点亮巴黎路线")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.white.opacity(0.9))
+                .lineLimit(1)
             Spacer(minLength: 4)
             Button("开启") {
                 router.presentSettings()
             }
             .font(.caption.weight(.semibold))
-            .padding(.horizontal, 12)
-            .frame(minHeight: 34)
+            .padding(.horizontal, 11)
+            .frame(minHeight: 28)
             .background(AtlasStyle.accent, in: Capsule())
             .foregroundStyle(AtlasStyle.canvas)
             .buttonStyle(.plain)
-
-            Button {
-                router.presentManualEntry()
-            } label: {
-                Image(systemName: "plus")
-                    .font(.caption.weight(.bold))
-                    .frame(width: 34, height: 34)
-                    .background(Color.white.opacity(0.14), in: Circle())
-                    .foregroundStyle(.white)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("手动补记行程")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .atlasGlass(radius: 18)
+        .padding(.leading, 14)
+        .padding(.trailing, 7)
+        .frame(minHeight: 40)
+        .atlasGlass(radius: 20)
     }
 
-    private var emptyPeriodBanner: some View {
-        HStack(spacing: 10) {
-            Label("此时间段暂无已确认行程", systemImage: "calendar.badge.exclamationmark")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(AtlasStyle.muted)
-            Spacer(minLength: 4)
-            if router.period != .all {
-                Button("查看全部") {
-                    router.period = .all
-                }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(AtlasStyle.accent)
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 12)
-        .frame(minHeight: 38)
-        .atlasGlass(radius: 16)
-    }
-
-    private func selectedLineCard(_ lineID: String, counts: [SegmentKey: Int]) -> some View {
+    private func selectedLinePill(_ lineID: String, counts: [SegmentKey: Int]) -> some View {
         let color = AtlasStyle.color(for: lineID)
         let totalSegments = catalogue.segments(for: lineID).count
         let litSegments = catalogue.segments(for: lineID).filter { counts[$0, default: 0] > 0 }.count
 
-        return HStack(spacing: 10) {
+        return HStack(spacing: 9) {
             AtlasLineBadge(line: lineID, color: color)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(AtlasStyle.displayName(for: lineID))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                    if let modelName = AtlasStyle.modelName(for: lineID) {
-                        Text(modelName)
-                            .font(.caption)
-                            .foregroundStyle(AtlasStyle.muted)
-                    }
-                }
-                Text("已点亮 \(litSegments) / \(totalSegments) 区间")
-                    .font(.caption)
-                    .foregroundStyle(AtlasStyle.muted)
-                    .monospacedDigit()
-            }
+            Text(AtlasStyle.displayName(for: lineID))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.white)
+            Text("\(litSegments)/\(totalSegments)")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(AtlasStyle.muted)
             Spacer(minLength: 4)
             NavigationLink(value: AtlasDestination.lineDetail(lineID)) {
-                Text("详情")
+                Text("详情 ›")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(AtlasStyle.accent)
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 32)
-                    .background(AtlasStyle.accent.opacity(0.16), in: Capsule())
+                    .padding(.horizontal, 9)
+                    .frame(minHeight: 30)
+                    .background(AtlasStyle.accent.opacity(0.14), in: Capsule())
             }
             .buttonStyle(.plain)
             Button {
                 toggleLine(lineID)
             } label: {
                 Image(systemName: "xmark")
-                    .font(.caption.weight(.bold))
+                    .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(.white.opacity(0.85))
-                    .frame(width: 32, height: 32)
+                    .frame(width: 28, height: 28)
                     .background(Color.white.opacity(0.12), in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("退出单线筛选")
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .atlasGlass(radius: 18)
+        .padding(.leading, 10)
+        .padding(.trailing, 7)
+        .frame(minHeight: 42)
+        .atlasGlass(radius: 21)
     }
 
-    private func lineCarousel(counts: [SegmentKey: Int]) -> some View {
+    private func compactLineStrip(counts: [SegmentKey: Int]) -> some View {
         let visitedLines = Set(counts.keys.map(\.line))
         return ScrollViewReader { scrollProxy in
             ScrollView(.horizontal) {
-                HStack(spacing: 5) {
+                HStack(spacing: 6) {
                     ForEach(carouselLines, id: \.self) { id in
                         let color = AtlasStyle.color(for: id)
                         let isSelected = router.selectedLine == id
                         let isVisited = visitedLines.contains(id)
+
                         Button {
                             toggleLine(id)
                         } label: {
                             VStack(spacing: 3) {
-                                AtlasTrainIcon(line: id, color: color)
-                                    .frame(height: 44)
-                                    .opacity(isSelected || isVisited || router.selectedLine == nil ? 1 : 0.45)
                                 AtlasLineBadge(line: id, color: color)
+                                    .opacity(isSelected || isVisited || router.selectedLine == nil ? 1 : 0.42)
                                 Circle()
                                     .fill(isVisited ? AtlasStyle.accent : .clear)
                                     .frame(width: 4, height: 4)
                             }
-                            .frame(minWidth: 54, minHeight: 74)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 5)
+                            .frame(minWidth: 36, minHeight: 40)
                             .background(
-                                isSelected ? AtlasStyle.accent.opacity(0.2) : .clear,
-                                in: RoundedRectangle(cornerRadius: 14)
+                                isSelected ? color.opacity(0.22) : .clear,
+                                in: Capsule()
                             )
                             .overlay {
                                 if isSelected {
-                                    RoundedRectangle(cornerRadius: 14)
-                                        .strokeBorder(color.opacity(0.8), lineWidth: 1.5)
+                                    Capsule().strokeBorder(color.opacity(0.85), lineWidth: 1.2)
                                 }
                             }
                         }
@@ -541,11 +459,11 @@ struct MetroMapView: View {
                     }
                 }
             }
-            .contentMargins(.horizontal, 12, for: .scrollContent)
+            .contentMargins(.horizontal, 10, for: .scrollContent)
             .scrollIndicators(.hidden)
-            .padding(.vertical, 4)
-            .clipShape(RoundedRectangle(cornerRadius: 26))
-            .atlasGlass(radius: 26)
+            .frame(height: 46)
+            .clipShape(Capsule())
+            .atlasGlass(radius: 23, interactive: true)
             .onChange(of: router.selectedLine) { _, next in
                 guard let next else { return }
                 if reduceMotion {
@@ -569,98 +487,9 @@ struct MetroMapView: View {
         if reduceMotion {
             router.selectedLine = next
         } else {
-            withAnimation(.snappy(duration: 0.22)) {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
                 router.selectedLine = next
             }
-        }
-    }
-
-    @ViewBuilder
-    private func latestRideCard(_ latest: RideEntry, route: Candidate) -> some View {
-        if let first = route.stops.first, let last = route.stops.last {
-            NavigationLink(value: AtlasDestination.ride(latest.id)) {
-                HStack(spacing: 10) {
-                    if let firstLine = route.lines.first {
-                        AtlasLineBadge(line: firstLine)
-                    } else {
-                        Image(systemName: "ticket")
-                    }
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("\(catalogue.names[first] ?? first) → \(catalogue.names[last] ?? last)")
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
-                        Text("最近 · \(latest.ride.end.date.formatted(Date.FormatStyle().month(.defaultDigits).day(.defaultDigits).hour().minute().paris))")
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(AtlasStyle.canvas.opacity(0.68))
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                }
-                .foregroundStyle(AtlasStyle.canvas)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .frame(minHeight: 48)
-                .background(AtlasStyle.ticketPaper, in: RoundedRectangle(cornerRadius: 15))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("最近行程，\(catalogue.names[first] ?? first)到\(catalogue.names[last] ?? last)")
-        }
-    }
-
-    private var trackLegend: some View {
-        Button { sheet = .layers } label: {
-            Group {
-                if visitedOnly {
-                    Label("探索点亮", systemImage: "sparkles")
-                        .font(.caption.weight(.medium))
-                } else {
-                    HStack(spacing: 8) { legendItems }
-                }
-            }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 44)
-            .atlasGlass(radius: 22)
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint("打开地图图层设置")
-    }
-
-    private var segmentLink: some View {
-        NavigationLink(value: AtlasDestination.segmentList(transport: router.transport, line: router.selectedLine)) {
-            Label("区间列表", systemImage: "list.bullet")
-                .font(.caption.weight(.medium))
-                .padding(.horizontal, 12)
-                .frame(minHeight: 44)
-                .atlasGlass(radius: 22)
-        }
-        .buttonStyle(.plain)
-    }
-
-    @ViewBuilder
-    private var legendItems: some View {
-        legend("0 次", count: 0)
-        legend("1 次", count: 1)
-        legend("2–4", count: 2)
-        legend("5+", count: 5)
-    }
-
-    private func legend(_ title: String, count: Int) -> some View {
-        HStack(spacing: 4) {
-            Canvas { context, size in
-                var path = Path()
-                path.move(to: CGPoint(x: 0, y: size.height / 2))
-                path.addLine(to: CGPoint(x: size.width, y: size.height / 2))
-                context.stroke(
-                    path,
-                    with: .color(count == 0 ? .secondary : AtlasStyle.accent),
-                    style: StrokeStyle(lineWidth: count >= 5 ? 4.5 : 2, dash: count == 1 ? [3, 2] : [])
-                )
-                if count >= 5 { context.stroke(path, with: .color(.white), lineWidth: 1) }
-            }
-            .frame(width: 16, height: 10)
-            .accessibilityHidden(true)
-            Text(verbatim: title).font(.caption2)
         }
     }
 }
