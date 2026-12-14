@@ -247,7 +247,7 @@ struct MetroMapView: View {
         .labelStyle(.iconOnly)
         .buttonStyle(.plain)
         .padding(.horizontal, 4)
-        .atlasGlass(radius: 22, interactive: true)
+        .atlasGlass(radius: 22)
     }
 
     private var transportMenuPill: some View {
@@ -431,25 +431,13 @@ struct MetroMapView: View {
                         Button {
                             toggleLine(id)
                         } label: {
-                            VStack(spacing: 3) {
-                                AtlasLineBadge(line: id, color: color)
-                                    .opacity(isSelected || isVisited || router.selectedLine == nil ? 1 : 0.42)
-                                Circle()
-                                    .fill(isVisited ? AtlasStyle.accent : .clear)
-                                    .frame(width: 4, height: 4)
-                            }
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 5)
-                            .frame(minWidth: 36, minHeight: 40)
-                            .background(
-                                isSelected ? color.opacity(0.22) : .clear,
-                                in: Capsule()
+                            lineBarItem(
+                                id: id,
+                                color: color,
+                                isSelected: isSelected,
+                                isVisited: isVisited,
+                                hasActiveSelection: router.selectedLine != nil
                             )
-                            .overlay {
-                                if isSelected {
-                                    Capsule().strokeBorder(color.opacity(0.85), lineWidth: 1.2)
-                                }
-                            }
                         }
                         .buttonStyle(.plain)
                         .id(id)
@@ -458,18 +446,20 @@ struct MetroMapView: View {
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
                 }
+                .padding(.vertical, 5)
             }
-            .contentMargins(.horizontal, 10, for: .scrollContent)
+            .contentMargins(.horizontal, 8, for: .scrollContent)
             .scrollIndicators(.hidden)
-            .frame(height: 46)
+            .frame(height: 50)
             .clipShape(Capsule())
-            .atlasGlass(radius: 23, interactive: true)
+            .atlasGlass(radius: 25)
+            .sensoryFeedback(.selection, trigger: router.selectedLine)
             .onChange(of: router.selectedLine) { _, next in
                 guard let next else { return }
                 if reduceMotion {
                     scrollProxy.scrollTo(next, anchor: .center)
                 } else {
-                    withAnimation(.easeInOut(duration: 0.25)) {
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) {
                         scrollProxy.scrollTo(next, anchor: .center)
                     }
                 }
@@ -482,12 +472,76 @@ struct MetroMapView: View {
         }
     }
 
+    @ViewBuilder
+    private func lineBarItem(
+        id: String,
+        color: Color,
+        isSelected: Bool,
+        isVisited: Bool,
+        hasActiveSelection: Bool
+    ) -> some View {
+        if isSelected {
+            HStack(spacing: 6) {
+                AtlasTrainIcon(line: id, color: color)
+                    .frame(width: 22, height: 26)
+                AtlasLineBadge(line: id, color: color)
+                if let modelName = AtlasStyle.modelName(for: id) {
+                    Text(modelName)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                }
+            }
+            .padding(.leading, 8)
+            .padding(.trailing, 11)
+            .frame(height: 38)
+            .background(
+                LinearGradient(
+                    colors: [color.opacity(0.38), color.opacity(0.18)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                ),
+                in: Capsule()
+            )
+            .overlay {
+                Capsule()
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [.white.opacity(0.65), color.opacity(0.9)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 1.2
+                    )
+            }
+            .shadow(color: color.opacity(0.4), radius: 8, y: 2)
+            .transition(.scale(scale: 0.92).combined(with: .opacity))
+        } else {
+            ZStack(alignment: .bottomTrailing) {
+                AtlasLineBadge(line: id, color: color)
+                    .opacity(hasActiveSelection ? (isVisited ? 0.58 : 0.34) : (isVisited ? 1.0 : 0.72))
+                if isVisited {
+                    Circle()
+                        .fill(AtlasStyle.accent)
+                        .frame(width: 5.5, height: 5.5)
+                        .overlay {
+                            Circle().strokeBorder(AtlasStyle.canvas, lineWidth: 1)
+                        }
+                        .offset(x: 1, y: 1)
+                }
+            }
+            .padding(.horizontal, 4)
+            .frame(minWidth: 34, minHeight: 38)
+            .contentShape(Capsule())
+        }
+    }
+
     private func toggleLine(_ id: String) {
         let next = router.selectedLine == id ? nil : id
         if reduceMotion {
             router.selectedLine = next
         } else {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.76)) {
                 router.selectedLine = next
             }
         }
