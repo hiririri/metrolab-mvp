@@ -46,6 +46,7 @@ enum SegmentStatistics {
         let interval = period.interval(now: now)
         let stations = Set(network.stations.map(\.id))
         let edges = Set(network.edges.map { DirectedSegmentKey(line: $0.line, a: $0.a, b: $0.b) })
+        var localGraphs = [String: [String: [Edge]]]()
         var seen = Set<UUID>()
         var result = [Key: Int]()
         // A later version of the same ride supersedes its earlier selection.
@@ -61,7 +62,12 @@ enum SegmentStatistics {
             }
             guard path.allSatisfy({ $0.a != $0.b && edges.contains($0) }),
                   zip(candidate.lines, candidate.lines.dropFirst()).filter({ $0 != $1 }).count <= 1 else { continue }
-            for segment in Set(path.map(key)) { result[segment, default: 0] += 1 }
+
+            for line in Set(candidate.lines) where localGraphs[line] == nil {
+                localGraphs[line] = Dictionary(grouping: network.localEdges(for: line), by: \.a)
+            }
+            let expanded = path.flatMap { network.expandDirectedEdge($0, localGraphByLine: localGraphs) }
+            for segment in Set(expanded.map(key)) { result[segment, default: 0] += 1 }
         }
         return result
     }

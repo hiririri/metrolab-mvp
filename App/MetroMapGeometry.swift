@@ -11,7 +11,9 @@ struct MetroMapGeometry {
         let paths: [Int]
     }
 
-    private struct Unresolved: Decodable { let line: String }
+    private struct Unresolved: Decodable {
+        let line, a, b: String
+    }
 
     private struct Resource: Decodable {
         let lines: [Line]
@@ -25,15 +27,28 @@ struct MetroMapGeometry {
         let points: [CGPoint]
         let path: Path
         let key: SegmentKey?
+        let keys: Set<SegmentKey>
         let directions: Set<DirectedSegmentKey>
         let offset: CGVector
 
+        func isSelected(_ selected: SegmentKey?) -> Bool {
+            guard let selected else { return false }
+            return keys.contains(selected)
+        }
+
         func count(totals: [SegmentKey: Int], directed: [DirectedSegmentKey: Int]) -> Int {
-            guard let key else { return 0 }
-            if directions.count == 1, let direction = directions.first {
-                return directed[direction, default: 0]
+            guard !keys.isEmpty else { return 0 }
+            if keys.count == 1, let single = key {
+                if directions.count == 1, let direction = directions.first {
+                    return directed[direction, default: 0]
+                }
+                return totals[single, default: 0]
             }
-            return totals[key, default: 0]
+            if !directions.isEmpty {
+                let directedSum = directions.reduce(0) { $0 + directed[$1, default: 0] }
+                if directedSum > 0 { return directedSum }
+            }
+            return keys.reduce(0) { $0 + totals[$1, default: 0] }
         }
 
         func screenPoints(using transform: CGAffineTransform, offsetScale: CGFloat) -> [CGPoint] {
@@ -63,7 +78,6 @@ struct MetroMapGeometry {
                 ))
             }
             if projected.count == 2 {
-                // Insert a midpoint for 2-vertex segments so the smooth bow is visible while endpoints remain fixed.
                 let mid = CGPoint(
                     x: (projected[0].x + projected[1].x) / 2 + offset.dx * offsetScale,
                     y: (projected[0].y + projected[1].y) / 2 + offset.dy * offsetScale
@@ -131,15 +145,17 @@ struct MetroMapGeometry {
 
         let rawStations = (resource?.stationPoints ?? [:]).compactMapValues(Self.point)
         let mappings = Dictionary(grouping: resource?.segments ?? [], by: \.line)
+        let unresolvedByLine = Dictionary(grouping: resource?.unresolved ?? [], by: \.line)
         let shared = Dictionary(grouping: resource?.segments ?? []) { mapping in
             [mapping.a, mapping.b].sorted()
         }
 
-        // Pre-parse all polylines per line so we can test real-world separation and snap stations accurately.
+        // Pre-parse all polylines per line and bridge tiny dangling breaks (< 100m) directly in the track vertices.
         var linePolylines = [String: [[CGPoint]]]()
         var bounds = CGRect.null
         for line in lines {
-            let parsed = line.paths.map { $0.compactMap(Self.point) }
+            var parsed = line.paths.map { $0.compactMap(Self.point) }
+            Self.stitchDanglingTracks(&parsed, maxGap: 100)
             linePolylines[line.id] = parsed
             for poly in parsed where poly.count > 1 {
                 for pt in poly { bounds = bounds.union(CGRect(origin: pt, size: .zero)) }
@@ -178,19 +194,35 @@ struct MetroMapGeometry {
             for mapping in mappings[line.id] ?? [] {
                 for index in mapping.paths {
                     owners[index, default: []].append(mapping)
-                    if parsed.indices.contains(index), parsed[index].count > 1 {
-                        incidentTracksByLineStation[line.id, default: [:]][mapping.a, default: []].append(parsed[index])
-                        incidentTracksByLineStation[line.id, default: [:]][mapping.b, default: []].append(parsed[index])
-                    }
+                }
+            }
+
+            // Recover unmapped physical tracks (e.g. Line 1 Châtelet-Louvre, Line 10 Javel-Auteuil,
+            // Line 13/14 Saint-Ouen) by matching them to their closest unresolved edge on the same line.
+            let lineUnresolved = unresolvedByLine[line.id] ?? []
+            for (index, points) in parsed.enumerated() where points.count > 1 && (owners[index]?.isEmpty ?? true) {
+                guard let first = points.first, let last = points.last else { continue }
+                let matched = Self.matchUnresolvedEdges(
+                    first: first,
+                    last: last,
+                    unresolved: lineUnresolved,
+                    rawStations: rawStations
+                )
+                if !matched.isEmpty {
+                    owners[index] = matched.map { Mapping(line: $0.line, a: $0.a, b: $0.b, paths: [index]) }
+                }
+            }
+
+            for (index, trackMappings) in owners where parsed.indices.contains(index) && parsed[index].count > 1 {
+                for mapping in trackMappings {
+                    incidentTracksByLineStation[line.id, default: [:]][mapping.a, default: []].append(parsed[index])
+                    incidentTracksByLineStation[line.id, default: [:]][mapping.b, default: []].append(parsed[index])
                 }
             }
 
             var lineShape = Path()
-            var validPolylines = [[CGPoint]]()
-
             for (index, points) in parsed.enumerated() {
                 guard points.count > 1 else { continue }
-                validPolylines.append(points)
                 lineShape.addLines(points)
 
                 let trackMappings = owners[index] ?? []
@@ -212,18 +244,13 @@ struct MetroMapGeometry {
 
                 var shape = Path()
                 shape.addLines(points)
-                tracks.append(Track(line: line.id, points: points, path: shape, key: key, directions: directions, offset: offset))
+                tracks.append(Track(line: line.id, points: points, path: shape, key: key, keys: keys, directions: directions, offset: offset))
             }
 
-            // Stitch tiny dangling breaks (< 100m) inside a single line's base path so lines never look broken.
-            for bridge in Self.danglingBridges(in: validPolylines, maxGap: 100) {
-                lineShape.move(to: bridge.0)
-                lineShape.addLine(to: bridge.1)
-            }
             basePaths[line.id] = lineShape
         }
 
-        // Snap every station to its exact nearest point on each line it serves (0.00m error on track).
+        // Snap every station to the exact shared track joint vertex on each line it serves (0.00m error).
         var stationPointsByLine = [String: [String: CGPoint]]()
         var allSnappedByStation = [String: [CGPoint]]()
 
@@ -231,12 +258,14 @@ struct MetroMapGeometry {
             let lineID = line.id
             let allLinePolys = (linePolylines[lineID] ?? []).filter { $0.count > 1 }
             guard !allLinePolys.isEmpty else { continue }
-            let stationsOnThisLine = Set((mappings[lineID] ?? []).flatMap { [$0.a, $0.b] })
+            let stationsOnThisLine = Set(incidentTracksByLineStation[lineID]?.keys.map { $0 } ?? [])
 
             for stationID in stationsOnThisLine {
                 guard let rawPoint = rawStations[stationID] else { continue }
-                let candidatePolys = incidentTracksByLineStation[lineID]?[stationID] ?? allLinePolys
-                if let snapped = Self.nearestPoint(to: rawPoint, on: candidatePolys) {
+                let incident = incidentTracksByLineStation[lineID]?[stationID] ?? allLinePolys
+                let snapped = Self.sharedEndpoint(among: incident, near: rawPoint)
+                    ?? Self.nearestEndpointOrProjection(to: rawPoint, on: incident)
+                if let snapped {
                     stationPointsByLine[lineID, default: [:]][stationID] = snapped
                     allSnappedByStation[stationID, default: []].append(snapped)
                 }
@@ -256,7 +285,6 @@ struct MetroMapGeometry {
                     snappedStations[stationID] = primary
                 }
             } else {
-                // Fallback for any station without mapped segments: snap to nearest point on the entire metro network if within 250m.
                 let allPolys = linePolylines.values.flatMap { $0 }.filter { $0.count > 1 }
                 if let snapped = Self.nearestPoint(to: rawPoint, on: allPolys),
                    hypot(snapped.x - rawPoint.x, snapped.y - rawPoint.y) <= 250 {
@@ -276,19 +304,40 @@ struct MetroMapGeometry {
         self.bounds = bounds
     }
 
-    private static func mappingPoints(line: String, mappings: [Mapping], linePolylines: [String: [[CGPoint]]]) -> [CGPoint] {
-        let polys = linePolylines[line] ?? []
-        let indices = Set(mappings.filter { $0.line == line }.flatMap(\.paths))
-        return indices.sorted().flatMap { polys.indices.contains($0) ? polys[$0] : [] }
+    private static func matchUnresolvedEdges(
+        first: CGPoint,
+        last: CGPoint,
+        unresolved: [Unresolved],
+        rawStations: [String: CGPoint]
+    ) -> [Unresolved] {
+        var bestKey: SegmentKey?
+        var bestScore = CGFloat(550)
+        for edge in unresolved {
+            guard let ptA = rawStations[edge.a], let ptB = rawStations[edge.b] else { continue }
+            let direct = hypot(first.x - ptA.x, first.y - ptA.y) + hypot(last.x - ptB.x, last.y - ptB.y)
+            let reverse = hypot(first.x - ptB.x, first.y - ptB.y) + hypot(last.x - ptA.x, last.y - ptA.y)
+            let score = min(direct, reverse)
+            if score < bestScore {
+                bestScore = score
+                bestKey = SegmentKey(line: edge.line, a: edge.a, b: edge.b)
+            }
+        }
+        guard let bestKey else { return [] }
+        return unresolved.filter { SegmentKey(line: $0.line, a: $0.a, b: $0.b) == bestKey }
     }
 
-    private static func danglingBridges(in polylines: [[CGPoint]], maxGap: CGFloat) -> [(CGPoint, CGPoint)] {
-        var endpoints = [(polyIndex: Int, point: CGPoint)]()
-        for (idx, poly) in polylines.enumerated() {
-            if let first = poly.first { endpoints.append((idx, first)) }
-            if let last = poly.last { endpoints.append((idx, last)) }
+    private static func stitchDanglingTracks(_ polylines: inout [[CGPoint]], maxGap: CGFloat) {
+        struct Endpoint {
+            let polyIndex: Int
+            let isStart: Bool
+            let point: CGPoint
         }
-        var dangling = [(polyIndex: Int, point: CGPoint)]()
+        var endpoints = [Endpoint]()
+        for (idx, poly) in polylines.enumerated() where poly.count > 1 {
+            if let first = poly.first { endpoints.append(Endpoint(polyIndex: idx, isStart: true, point: first)) }
+            if let last = poly.last { endpoints.append(Endpoint(polyIndex: idx, isStart: false, point: last)) }
+        }
+        var dangling = [Endpoint]()
         for i in endpoints.indices {
             let p = endpoints[i].point
             let hasCloseNeighbor = endpoints.indices.contains { j in
@@ -300,7 +349,6 @@ struct MetroMapGeometry {
             }
         }
         var used = Set<Int>()
-        var bridges = [(CGPoint, CGPoint)]()
         for i in dangling.indices where !used.contains(i) {
             var bestJ: Int?
             var bestDist = maxGap
@@ -315,10 +363,71 @@ struct MetroMapGeometry {
             if let j = bestJ {
                 used.insert(i)
                 used.insert(j)
-                bridges.append((dangling[i].point, dangling[j].point))
+                let a = dangling[i]
+                let b = dangling[j]
+                // Extend the shorter segment's dangling end to meet the adjacent track's exact vertex.
+                let targetIdx = polylines[a.polyIndex].count <= polylines[b.polyIndex].count ? a : b
+                let otherPt = targetIdx.polyIndex == a.polyIndex ? b.point : a.point
+                if targetIdx.isStart {
+                    polylines[targetIdx.polyIndex].insert(otherPt, at: 0)
+                } else {
+                    polylines[targetIdx.polyIndex].append(otherPt)
+                }
             }
         }
-        return bridges
+    }
+
+    private static func sharedEndpoint(among polylines: [[CGPoint]], near rawPoint: CGPoint) -> CGPoint? {
+        var uniquePolys = [[CGPoint]]()
+        for poly in polylines where poly.count > 1 {
+            if !uniquePolys.contains(where: { $0.first == poly.first && $0.last == poly.last && $0.count == poly.count }) {
+                uniquePolys.append(poly)
+            }
+        }
+        guard uniquePolys.count >= 2 else { return nil }
+        var bestPoint: CGPoint?
+        var bestDist = CGFloat.infinity
+        for i in 0..<uniquePolys.count {
+            guard let aStart = uniquePolys[i].first, let aEnd = uniquePolys[i].last else { continue }
+            for j in (i + 1)..<uniquePolys.count {
+                guard let bStart = uniquePolys[j].first, let bEnd = uniquePolys[j].last else { continue }
+                for p in [aStart, aEnd] {
+                    for q in [bStart, bEnd] {
+                        if hypot(p.x - q.x, p.y - q.y) <= 5.0 {
+                            let mid = CGPoint(x: (p.x + q.x) / 2, y: (p.y + q.y) / 2)
+                            let d = hypot(mid.x - rawPoint.x, mid.y - rawPoint.y)
+                            if d < bestDist {
+                                bestDist = d
+                                bestPoint = mid
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return bestPoint
+    }
+
+    private static func nearestEndpointOrProjection(to target: CGPoint, on polylines: [[CGPoint]]) -> CGPoint? {
+        let projection = nearestPoint(to: target, on: polylines)
+        let endpoints = polylines.flatMap { poly -> [CGPoint] in
+            guard let first = poly.first, let last = poly.last else { return [] }
+            return [first, last]
+        }
+        if let closestEnd = endpoints.min(by: {
+            hypot($0.x - target.x, $0.y - target.y) < hypot($1.x - target.x, $1.y - target.y)
+        }), let projection {
+            if hypot(closestEnd.x - projection.x, closestEnd.y - projection.y) <= 45 {
+                return closestEnd
+            }
+        }
+        return projection
+    }
+
+    private static func mappingPoints(line: String, mappings: [Mapping], linePolylines: [String: [[CGPoint]]]) -> [CGPoint] {
+        let polys = linePolylines[line] ?? []
+        let indices = Set(mappings.filter { $0.line == line }.flatMap(\.paths))
+        return indices.sorted().flatMap { polys.indices.contains($0) ? polys[$0] : [] }
     }
 
     private static func nearestPoint(to target: CGPoint, on polylines: [[CGPoint]]) -> CGPoint? {

@@ -114,7 +114,7 @@ struct MetroNetworkCanvas: View {
                 if current.zoom >= 1.8 {
                     for track in visible {
                         let count = track.count(totals: totals, directed: directed)
-                        if count > 0 || (track.key == selected && selected != nil) {
+                        if count > 0 || track.isSelected(selected) {
                             let path = track.screenPath(using: transform, offsetScale: parallelOffsetScale)
                             drawSegmentCasing(path, count: count, strokeScale: strokeScale, in: context)
                         }
@@ -132,13 +132,13 @@ struct MetroNetworkCanvas: View {
                 // Pass 4: Draw visited/selected segment strokes & glows cleanly on top.
                 for track in visible {
                     let count = track.count(totals: totals, directed: directed)
-                    if count > 0 || (track.key == selected && selected != nil) {
+                    if count > 0 || track.isSelected(selected) {
                         let path = track.screenPath(using: transform, offsetScale: parallelOffsetScale)
                         drawSegment(
                             path,
                             color: geometry.colors[track.line] ?? .mint,
                             count: count,
-                            isSelected: track.key == selected,
+                            isSelected: track.isSelected(selected),
                             isFocused: track.line == line,
                             strokeScale: strokeScale,
                             in: context
@@ -846,8 +846,10 @@ struct MetroNetworkCanvas: View {
 
         if transport.showsMetro {
             for track in geometry.tracks where line == nil || line == track.line {
-                if let key = track.key {
-                    evaluateScreen(key, screenPoints: track.screenPoints(using: transform, offsetScale: parallelOffsetScale))
+                guard !track.keys.isEmpty else { continue }
+                let pts = track.screenPoints(using: transform, offsetScale: parallelOffsetScale)
+                for key in track.keys {
+                    evaluateScreen(key, screenPoints: pts)
                 }
             }
         }

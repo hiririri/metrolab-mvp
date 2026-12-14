@@ -14,6 +14,7 @@ final class SegmentCatalogue: ObservableObject {
     let byLine: [String: [SegmentKey]]
     let stationsByLine: [String: [Station]]
     let lines: [String]
+    private let localGraphByLine: [String: [String: [Edge]]]
 
     init(network: Network) {
         let stationMap = Dictionary(uniqueKeysWithValues: network.stations.map { ($0.id, $0) })
@@ -66,7 +67,18 @@ final class SegmentCatalogue: ObservableObject {
             return (lhs.station.name, lhs.station.id) < (rhs.station.name, rhs.station.id)
         }
 
-        var grouped = Dictionary(grouping: Set(network.edges.map { SegmentKey(line: $0.line, a: $0.a, b: $0.b) }), by: \.line)
+        let allLines = Set(network.edges.map(\.line))
+        var localGraphByLine = [String: [String: [Edge]]]()
+        var grouped = [String: [SegmentKey]]()
+        for lineID in allLines {
+            let local = network.localEdges(for: lineID)
+            localGraphByLine[lineID] = Dictionary(grouping: local, by: \.a)
+            let keys = Set(local.map { SegmentKey(line: $0.line, a: $0.a, b: $0.b) })
+            if !keys.isEmpty {
+                grouped[lineID] = Array(keys)
+            }
+        }
+        self.localGraphByLine = localGraphByLine
         for rail in RegionalRail.bundled.lines {
             let existing = Set(grouped[rail.id] ?? [])
             let combined = existing.union(rail.segments.map(\.key))
@@ -113,7 +125,7 @@ final class SegmentCatalogue: ObservableObject {
         return result.joined(separator: " · ")
     }
 
-    func matchingRides(for key: SegmentKey, in entries: [RideEntry], period: RidePeriod, now: Date) -> [RideEntry] {
+    func matchingRides(for key: SegmentKey, in entries: [RideEntry], network: Network, period: RidePeriod, now: Date) -> [RideEntry] {
         var seen = Set<UUID>()
         var matches = [RideEntry]()
         for entry in entries.reversed() where seen.insert(entry.id).inserted {
@@ -124,7 +136,8 @@ final class SegmentCatalogue: ObservableObject {
             let candidate = entry.ride.candidates[index]
             guard candidate.stops.count == candidate.lines.count + 1 else { continue }
             let traverses = candidate.lines.enumerated().contains { idx, line in
-                SegmentKey(line: line, a: candidate.stops[idx], b: candidate.stops[idx + 1]) == key
+                let directed = DirectedSegmentKey(line: line, a: candidate.stops[idx], b: candidate.stops[idx + 1])
+                return network.expandDirectedEdge(directed, localGraphByLine: localGraphByLine).contains { $0.segment == key }
             }
             if traverses {
                 matches.append(entry)
@@ -151,7 +164,7 @@ struct SegmentDetailView: View {
             let total = counts[key, default: 0]
             let forward = directed[DirectedSegmentKey(line: key.line, a: key.a, b: key.b), default: 0]
             let backward = directed[DirectedSegmentKey(line: key.line, a: key.b, b: key.a), default: 0]
-            let related = catalogue.matchingRides(for: key, in: model.entries, period: router.period, now: now)
+            let related = catalogue.matchingRides(for: key, in: model.entries, network: model.network, period: router.period, now: now)
             let color = AtlasStyle.color(for: key.line)
 
             ScrollView {
