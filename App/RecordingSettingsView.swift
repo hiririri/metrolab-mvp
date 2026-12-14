@@ -311,11 +311,11 @@ struct RecordingSettingsView: View {
     private var motionStatusText: String {
         guard model.isMotionAvailable else { return "此设备不支持" }
         switch model.motionAuthorizationStatus {
-        case .authorized: "已允许"
-        case .notDetermined: "尚未请求"
-        case .denied: "已拒绝"
-        case .restricted: "受系统限制"
-        @unknown default: "未知状态"
+        case .authorized: return "已允许"
+        case .notDetermined: return "尚未请求"
+        case .denied: return "已拒绝"
+        case .restricted: return "受系统限制"
+        @unknown default: return "未知状态"
         }
     }
 }
